@@ -1,6 +1,9 @@
+import contextlib
+import fcntl
 import hashlib
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -267,6 +270,25 @@ def read_registry() -> Snapshot:
         logger.warning("Plug-in registry is disabled: %s", exc)
         return Snapshot(file_sha256=file_sha256, valid=False)
     return Snapshot(file_sha256=file_sha256, entries=entries_from_document(document))
+
+
+@contextlib.contextmanager
+def shared_lock():
+    """Hold the registry lock of the CLI shared, so no install or confirm changes the registry inside the block.
+
+    The host creates nothing in the plug-in home. Without a lock file, no CLI writer has run yet.
+    """
+    try:
+        descriptor = os.open(paths.plugin_home() / "registry.lock", os.O_RDONLY)
+    except (FileNotFoundError, paths.PluginPathError):
+        yield
+        return
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_SH)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 
 
 def registry_file_sha256() -> str | None:

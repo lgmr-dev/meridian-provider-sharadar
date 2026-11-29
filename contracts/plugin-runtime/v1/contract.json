@@ -1,6 +1,6 @@
 {
   "family": "plugin-runtime",
   "contract_version": "1.0.0",
-  "status": "draft",
-  "revision": "201754544129e8497d55a26ea46cd8476da69e6045fb418a435b9d9d82ee8582"
+  "status": "frozen",
+  "revision": "81f4ef8565f95dbabb16992939ce3626626450068e77dadd70dae435182d6890"
 }

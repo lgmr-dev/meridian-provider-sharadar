@@ -44,11 +44,11 @@ Meridian issue #147.
   `aa5d0cbc4d0baef662e91cc087d8a15e97a76e3e`, for each decimal. A change
   that changes a financial value needs owner approval.
 - Do not edit `tests/reference/` or `contracts/`. They are byte copies of
-  Meridian files, and `tests/test_source_pins.py` checks them. A copy from
-  another Meridian commit changes the `meridian_commit` of both `SOURCE.json`
-  files, the `SOURCE_COMMIT` of `tests/test_source_pins.py`, and each text
-  that names the source commit. A reviewer compares the new blob IDs with
-  Meridian.
+  Meridian files, and `tests/test_source_pins.py` checks them. Each source
+  in a `SOURCE.json` file names one Meridian commit. A copy from another
+  Meridian commit changes the `meridian_commit` of its source, the commit
+  constant of `tests/test_source_pins.py`, and each text that names the
+  source commit. A reviewer compares the new blob IDs with Meridian.
 
 ## Secrets
 

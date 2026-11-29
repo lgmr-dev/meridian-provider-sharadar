@@ -42,6 +42,10 @@ def link_stays_inside(link_path: str, target: str) -> bool:
     return True
 
 
+def _resolves_outside(root: Path, relative: str) -> bool:
+    return not Path(os.path.realpath(root / relative)).is_relative_to(os.path.realpath(root))
+
+
 def parse_sums(data: bytes) -> dict[str, InventoryItem]:
     try:
         text = data.decode("utf-8")
@@ -100,7 +104,7 @@ def build_sums(root: Path) -> bytes:
     lines = []
     for relative, item in sorted(scan(root).items()):
         if item.link_target is not None:
-            if not link_stays_inside(relative, item.link_target):
+            if not link_stays_inside(relative, item.link_target) or _resolves_outside(root, relative):
                 raise InventoryError(f"link {relative} leaves the version directory")
             lines.append(f"link:{item.link_target}  {relative}\n")
         elif item.sha256 in {"special", "unreadable"}:
@@ -125,6 +129,8 @@ def differences(root: Path, inventory_sha256: str) -> list[str]:
     actual = scan(root)
     changed = sorted(set(expected) ^ set(actual))
     for relative in sorted(set(expected) & set(actual)):
-        if expected[relative] != actual[relative]:
+        if expected[relative] != actual[relative] or (
+            actual[relative].link_target is not None and _resolves_outside(root, relative)
+        ):
             changed.append(relative)
     return changed

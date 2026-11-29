@@ -1,11 +1,12 @@
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from server.plugins import contract, launcher, registry
-from server.plugins.client import PluginProblem, request_json
+from server.plugins import client, contract, launcher, registry
+from server.plugins.client import Content, PluginProblem
 from server.plugins.errors import PluginCrashed, PluginError, PluginUnavailable, UnsupportedOperation
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,21 @@ def _raise_if_cancelled(cancel: threading.Event | None) -> None:
 def _acquire(lock, cancel: threading.Event | None) -> None:
     while not lock.acquire(timeout=0.05):
         _raise_if_cancelled(cancel)
+
+
+_HEADER_VALUE = re.compile(r"[\x20-\x7e]+")
+
+
+def _request_content(body: dict | Content, request_type: str) -> Content:
+    if isinstance(body, dict) and request_type == contract.JSON_TYPE:
+        return client.json_content(body)
+    if (
+        isinstance(body, Content)
+        and _HEADER_VALUE.fullmatch(body.media_type) is not None
+        and client.media_type(body.media_type) == request_type != contract.JSON_TYPE
+    ):
+        return body
+    raise PluginError("invalid_request", f"the operation needs a request body of type {request_type}", status_code=422)
 
 
 @dataclass(frozen=True)
@@ -120,6 +136,10 @@ class PluginHost:
         return entry is not None and entry.confirmed and entry.entry_sha256 == running.entry.entry_sha256
 
     def status(self) -> list[dict]:
+        return self.listing()[0]
+
+    def listing(self) -> tuple[list[dict], bool]:
+        """Return the entries and whether the registry read of this call was readable, from one snapshot."""
         snapshot = registry.read_registry()
         with self._registry_lock:
             if snapshot.valid:
@@ -143,9 +163,11 @@ class PluginHost:
                     "state": self._state(plugin_id, entry) if snapshot.valid else "unavailable",
                 }
             )
-        return result
+        return result, snapshot.valid
 
     def _state(self, plugin_id: str, entry: registry.Entry) -> str:
+        if not entry.confirmed:
+            return "unconfirmed"
         with self._slots_lock:
             slot = self._slots.get(plugin_id)
         if slot is not None:
@@ -153,9 +175,7 @@ class PluginHost:
                 running, state, state_entry = slot.running, slot.state, slot.state_entry_sha256
             if running is not None and running.entry.entry_sha256 == entry.entry_sha256:
                 return "ready" if running.alive() else "crashed"
-        if not entry.confirmed:
-            return "unconfirmed"
-        if not contract.contract_matches(entry.family, entry.contract_revision):
+        if not contract.contract_matches(entry.family, entry.contract_version, entry.contract_revision):
             return "incompatible_contract"
         if slot is not None and state is not None and state_entry == entry.entry_sha256:
             return state
@@ -267,12 +287,16 @@ class PluginHost:
         self,
         plugin_id: str,
         operation: str,
-        body: dict,
+        body: dict | Content,
         *,
         cancel: threading.Event | None = None,
+        entry_sha256: str | None = None,
     ) -> object:
+        """Call one operation. With ``entry_sha256``, refuse to send the body to another registry entry."""
         for _ in range(2):
             slot, running = self._ensure_running(plugin_id, cancel)
+            if entry_sha256 is not None and running.entry.entry_sha256 != entry_sha256:
+                raise PluginError("registry_changed", status_code=409)
             if operation not in running.manifest["capabilities"]["operations"]:
                 raise UnsupportedOperation(operation)
             with slot.condition:
@@ -285,18 +309,23 @@ class PluginHost:
                     break
         else:
             raise PluginUnavailable("unavailable", "plug-in stopped before the request")
+        family = running.entry.family
+        request_type, response_type = contract.operation_media_types(family, operation)
         lost_endpoint = False
         try:
             _acquire(semaphore, cancel)
             try:
-                return request_json(
+                response = client.request(
                     running.endpoint,
                     "POST",
                     contract.operation_path(operation),
-                    body,
-                    timeout=contract.operation_timeout(running.entry.family, operation, body),
+                    _request_content(body, request_type),
+                    accept=response_type,
+                    timeout=contract.operation_timeout(family, operation, body),
+                    max_bytes=contract.operation_response_limit(family, operation),
                     cancel=cancel,
                 )
+                return client.json_payload(response) if response_type == contract.JSON_TYPE else response
             finally:
                 semaphore.release()
         except PluginCrashed:
@@ -322,6 +351,12 @@ class PluginHost:
                     kwargs={"state": "crashed", "only": running},
                     daemon=True,
                 ).start()
+
+    def stop(self, plugin_id: str) -> None:
+        with self._slots_lock:
+            slot = self._slots.get(plugin_id)
+        if slot is not None:
+            self._drain_and_stop(plugin_id, slot, state=None)
 
     def stop_all(self) -> None:
         with self._slots_lock:

@@ -3,14 +3,14 @@ import logging
 import os
 import queue
 import re
-import secrets
 import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from secrets import token_hex
+from urllib.parse import urlsplit
 
-from server.platform import runtime
-from server.plugins import client, contract, inventory, paths
+from server.plugins import client, contract, inventory, paths, secrets
 from server.plugins.errors import PluginError, PluginUnavailable
 from server.plugins.registry import Entry
 
@@ -18,6 +18,15 @@ logger = logging.getLogger(__name__)
 
 _TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 ENVIRONMENT_ALLOWLIST = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR")
+PROXY_ENVIRONMENT = (
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "all_proxy",
+)
+MARKET_DATA_ENVIRONMENT = (*PROXY_ENVIRONMENT, "NO_PROXY", "no_proxy", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE")
 MAX_LINE_BYTES = 64 * 1024
 
 
@@ -44,8 +53,24 @@ class StartFailure(PluginError):
         self.retryable = retryable
 
 
-def _plugin_environment() -> dict[str, str]:
-    return {key: os.environ[key] for key in ENVIRONMENT_ALLOWLIST if key in os.environ}
+def _proxy_has_credentials(value: str) -> bool:
+    try:
+        location = urlsplit(value if "://" in value else f"http://{value.lstrip('/')}")
+        return location.username is not None or location.password is not None
+    except ValueError:
+        return "@" in value
+
+
+def _plugin_environment(entry: Entry) -> dict[str, str]:
+    names = ENVIRONMENT_ALLOWLIST + (MARKET_DATA_ENVIRONMENT if entry.family == "market-data" else ())
+    environment = {key: os.environ[key] for key in names if key in os.environ}
+    for name in PROXY_ENVIRONMENT:
+        if name in environment and _proxy_has_credentials(environment[name]):
+            logger.warning(
+                "Plug-in %s not started: %s holds proxy credentials, which are not supported", entry.id, name
+            )
+            raise StartFailure("unavailable")
+    return environment
 
 
 def _grants(entry: Entry, data_dir: str) -> dict[str, str]:
@@ -60,23 +85,12 @@ def _grants(entry: Entry, data_dir: str) -> dict[str, str]:
 
 
 def _secrets(entry: Entry, data_dir: str) -> dict[str, str]:
-    stored: dict = {}
-    secrets_file = Path(data_dir) / ".secrets.json"
-    if entry.credentials and secrets_file.exists():
-        try:
-            stored = runtime._read_json_object(secrets_file, "Secrets file")
-        except (RuntimeError, ValueError) as exc:
-            logger.warning("Plug-in %s secrets cannot be read: %s", entry.id, type(exc).__name__)
-            raise StartFailure("unavailable") from exc
-    resolved = {}
-    for name, spec in entry.credentials.items():
-        value = os.environ.get(spec["env"], "").strip() if spec["env"] else ""
-        if not value:
-            candidate = stored.get(spec["secret"], "")
-            value = candidate.strip() if isinstance(candidate, str) else ""
-        if value:
-            resolved[name] = value
-    return resolved
+    try:
+        resolved = secrets.resolve(entry, data_dir)
+    except secrets.SecretsFileInvalid as exc:
+        logger.warning("Plug-in %s secrets cannot be read: %s", entry.id, exc)
+        raise StartFailure("unavailable") from exc
+    return {name: value for name, (value, _source) in resolved.items()}
 
 
 def stop_process(process: subprocess.Popen, grace_seconds: float) -> None:
@@ -118,7 +132,7 @@ def _pump_stderr(process: subprocess.Popen, plugin_id: str) -> None:
 def check_installation(entry: Entry) -> None:
     if not entry.confirmed:
         raise StartFailure("unconfirmed")
-    if not contract.contract_matches(entry.family, entry.contract_revision):
+    if not contract.contract_matches(entry.family, entry.contract_version, entry.contract_revision):
         raise StartFailure("incompatible_contract")
     if entry.command is None:
         return
@@ -191,7 +205,7 @@ def start(entry: Entry, *, data_dir: str, locale: str, limits: StartLimits) -> R
     if entry.url is not None:
         endpoint = client.Endpoint(base_url=entry.url.rstrip("/"), token=_read_token_file(entry))
         return Running(entry=entry, process=None, endpoint=endpoint, manifest=_verify_manifest(entry, endpoint))
-    token = secrets.token_hex(32)
+    token = token_hex(32)
     handshake = {
         "protocol_version": contract.PROTOCOL_VERSION,
         "token": token,
@@ -206,7 +220,7 @@ def start(entry: Entry, *, data_dir: str, locale: str, limits: StartLimits) -> R
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            env=_plugin_environment(),
+            env=_plugin_environment(entry),
             cwd=paths.version_dir(entry.id, entry.version),
             close_fds=True,
         )
