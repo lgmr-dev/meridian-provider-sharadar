@@ -47,9 +47,10 @@ class _LocalMutationOriginMiddleware(BaseHTTPMiddleware):
     """Reject browser cross-site requests before endpoint side effects."""
 
     _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-    _SIDE_EFFECTING_GET_PATHS = frozenset({"/api/index-constituents", "/api/validate-ticker", "/api/plugins"})
+    _SIDE_EFFECTING_GET_PATHS = frozenset(
+        {"/api/index-constituents", "/api/validate-ticker", "/api/plugins", "/api/data-range"}
+    )
     _SIDE_EFFECTING_GET_PREFIXES = ("/api/territories/", "/api/plugins/")
-    _BOOKMARKLET_PATH = "/api/realestate-br/bookmarklet-ingest"
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
@@ -57,7 +58,7 @@ class _LocalMutationOriginMiddleware(BaseHTTPMiddleware):
             request.method == "GET"
             and (path in self._SIDE_EFFECTING_GET_PATHS or path.startswith(self._SIDE_EFFECTING_GET_PREFIXES))
         )
-        if has_side_effects and path != self._BOOKMARKLET_PATH:
+        if has_side_effects:
             origin = request.headers.get("origin")
             fetch_site = request.headers.get("sec-fetch-site", "").lower()
             untrusted_origin = origin is not None and origin not in _CORS_ORIGIN_SET

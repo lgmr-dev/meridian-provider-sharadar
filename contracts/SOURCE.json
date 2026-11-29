@@ -1,11 +1,15 @@
 {
-  "meridian_commit": "aa5d0cbc4d0baef662e91cc087d8a15e97a76e3e",
-  "files": {
-    "LICENSE": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
-    "README.md": "9beffacd1957ae18a349f7522e4c8fd870fab050",
-    "market-data/v1/contract.json": "ba38aac690c779faddb6fd235dcdc5cacbb61dd9",
-    "market-data/v1/openapi.json": "fdd4f507564d029375fd9da3c0d62d9338650699",
-    "plugin-runtime/v1/contract.json": "204a33a0dbeca8b1e5658924bc6a8f6f60174014",
-    "plugin-runtime/v1/openapi.json": "631ebf3b7e04270654c10b06e06cfcc7f3a56907"
-  }
+  "sources": [
+    {
+      "meridian_commit": "4191c434ad3ec704d086d29033a3f7ac87127555",
+      "files": {
+        "LICENSE": "f433b1a53f5b830a205fd2df78e2b34974656c7b",
+        "README.md": "881878a39368e999998c52442959a459389fb00c",
+        "market-data/v1/contract.json": "a91806b090165b66d6ba49a7139053e7158341a7",
+        "market-data/v1/openapi.json": "dfde369843b61e9a98d57f94bd7a690f3648d2ef",
+        "plugin-runtime/v1/contract.json": "87b40b3f32ddc69de2b4f20f6501aa75099d41cb",
+        "plugin-runtime/v1/openapi.json": "9504e4b6f51950adbf5271588bf09da522a3018b"
+      }
+    }
+  ]
 }

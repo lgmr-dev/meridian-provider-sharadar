@@ -1,6 +1,6 @@
 {
   "family": "market-data",
   "contract_version": "1.0.0",
-  "status": "draft",
-  "revision": "172718857d1cefa4f74970482d8675c67271328f985fc38ddf3ac913ef2731a5"
+  "status": "frozen",
+  "revision": "68a138cae2e4d343007a45757e93c7ee2b5796834b2fd72f1e6ccf7f0666a4d8"
 }

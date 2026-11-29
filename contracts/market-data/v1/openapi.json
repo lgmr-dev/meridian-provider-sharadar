@@ -4,7 +4,7 @@
     "title": "Meridian market-data plug-in",
     "version": "1.0.0",
     "summary": "Operations of a market-data provider plug-in.",
-    "description": "A market-data plug-in implements the plug-in runtime contract (../../plugin-runtime/v1/openapi.json) and the operations of this file. Each operation is POST /v1/<operationId> with a JSON body. A manifest lists the operations that the plug-in supports. Decimals are strings (Decimal) and a missing value is null. A source failure is an RFC 9457 problem of type source_unavailable (transport failure) or source_invalid (integrity failure); the contract never hides a failure as data. The one exception is the error field of fund_fundamentals, because the host needs attempted_at. A query with no rows, also for an unknown ticker, is a table with zero rows. The requests of statements, info, dividends, validate and prices carry max_age_hours: the plug-in does not use a raw cache entry that is older. prices and the beta price windows of info never use a raw price entry older than 24 hours. fund_fundamentals never serves a raw entry older than 24 hours.",
+    "description": "A market-data plug-in implements the plug-in runtime contract (../../plugin-runtime/v1/openapi.json) and the operations of this file. Each operation is POST /v1/<operationId> with a JSON body. A manifest lists the operations that the plug-in supports. Decimals are strings (Decimal) and a missing value is null. A source failure is an RFC 9457 problem of type source_unavailable (transport failure) or source_invalid (integrity failure); the contract never hides a failure as data. The one exception is the error field of fund_fundamentals, because the host needs attempted_at. A valid query with no rows is a table with zero rows. A prices request for a ticker that the source does not know, or for which the plug-in cannot give price_currency, is a source_invalid problem and not a table with zero rows. The requests of statements, info, dividends, validate and prices carry max_age_hours: the plug-in does not use a raw cache entry that is older. prices and the beta price windows of info never use a raw price entry older than 24 hours. fund_fundamentals never serves a raw entry older than 24 hours.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -32,7 +32,7 @@
         },
         "responses": {
           "200": {
-            "description": "Table columns: Date (date, not null), Open, High, Low (decimal, nullable), Close (decimal, not null), Adj Close (decimal, not null), Volume (decimal, nullable). The plug-in reads the ticker metadata first, with max_age_hours, and fails closed when it cannot give price_currency.",
+            "description": "Table columns, exactly in this order, with these names, types and nullable values: Date (date, not null), Open, High, Low (decimal, nullable), Close (decimal, not null), Adj Close (decimal, not null), Volume (decimal, nullable). The unit of Open, High, Low, Close and Adj Close is null or price_currency, and the unit of Date and Volume is null. No date is before start. Close and Adj Close are positive. A table with rows has a provenance identity that is a JSON object with the requested start, and that identity is also the identity of one observation. The plug-in reads the ticker metadata first, with max_age_hours, and fails closed when it cannot give price_currency.",
             "content": {
               "application/json": {
                 "schema": {
@@ -63,7 +63,7 @@
         },
         "responses": {
           "200": {
-            "description": "Table columns: period_end (date, not null) and one nullable decimal column for each label of the kind (StatementLabels).",
+            "description": "Table columns, exactly in this order, with these names, types and nullable values: period_end (date, not null) and one nullable decimal column for each label of the kind (StatementLabels), in the order of StatementLabels.",
             "content": {
               "application/json": {
                 "schema": {
@@ -156,7 +156,7 @@
         },
         "responses": {
           "200": {
-            "description": "Table columns: period_end (date, not null) and dps (decimal, nullable). A period with missing inputs has dps null. A missing report period is a source_invalid problem. The kind is annual_fiscal.",
+            "description": "Table columns, exactly in this order, with these names, types and nullable values: period_end (date, not null) and dps (decimal, nullable). A period with missing inputs has dps null. A missing report period is a source_invalid problem. The kind is annual_fiscal.",
             "content": {
               "application/json": {
                 "schema": {
@@ -394,6 +394,7 @@
       "ProviderPlugin": {
         "type": "object",
         "additionalProperties": false,
+        "description": "The identity of the plug-in that answers. Each value equals the same value of its manifest and of its registry entry. The host rejects an answer with another value.",
         "required": ["id", "version", "contract_version", "contract_revision"],
         "properties": {
           "id": {
@@ -413,7 +414,7 @@
       "Observation": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A source observation, schema version 2. The host unions the observations of each call.",
+        "description": "A source observation, schema version 2. The host unions the observations of each call. The identity names the requested ticker, or SPY for the beta of info. No two observations of one answer have the same identity. source_fetched_at is not in the future.",
         "required": ["source", "identity", "source_fetched_at", "sha256"],
         "properties": {
           "source": {
@@ -434,7 +435,7 @@
       "Provenance": {
         "type": "object",
         "additionalProperties": false,
-        "description": "sha256 is the hash of the canonical JSON (sorted keys, no spaces, ASCII) of the response data.",
+        "description": "sha256 is the hash of the canonical JSON (sorted keys, no spaces, ASCII) of the response data. No time of the provenance or of an observation is in the future. A time with a non-zero digit after the sixth fraction digit is source_invalid.",
         "required": ["provider_plugin", "source", "identity", "source_fetched_at", "retrieved_at", "sha256"],
         "properties": {
           "provider_plugin": {
@@ -481,6 +482,7 @@
         }
       },
       "TableResponse": {
+        "description": "The dates of the table are in strict order: statements newest first, dividends and prices oldest first. No date is after the current UTC date.",
         "allOf": [
           {
             "$ref": "#/components/schemas/Envelope"
@@ -596,7 +598,10 @@
                 "type": "boolean"
               },
               "name": {
-                "type": ["string", "null"]
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "A name is not blank and holds only printable characters."
               }
             }
           }

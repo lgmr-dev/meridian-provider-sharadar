@@ -30,7 +30,7 @@
       "mayUse": []
     },
     "meridian/reference": {
-      "description": "Byte copies of Meridian files at aa5d0cb that the tests compare with",
+      "description": "Byte copies of Meridian files at aa5d0cb and 4191c43 that the tests and the host acceptance use",
       "mayUse": []
     },
     "tests": {

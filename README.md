@@ -25,14 +25,23 @@ issue #150).
 | `notices/` | The CPython license document and the notices of the uv Python builds that the archives bundle. |
 | `release/` | The archive build, the launch proof and the host acceptance. |
 
-`contracts/SOURCE.json` and `tests/reference/SOURCE.json` record the Git blob
-ID of each copied file at the source commit. `tests/test_source_pins.py` fails
-when a copied file and its `SOURCE.json` entry differ. The test cannot see a
-change to both, so a reviewer compares each change of a `SOURCE.json` file
-with Meridian:
+`contracts/SOURCE.json` and `tests/reference/SOURCE.json` list sources. Each
+source names a Meridian commit and the Git blob ID of each file that it copies
+from that commit:
+
+- `aa5d0cbc4d0baef662e91cc087d8a15e97a76e3e`: the provider files of
+  `tests/reference/` (`sharadar_provider.py`, `sharadar_key.py` and the Stock
+  Selection identity files).
+- `4191c434ad3ec704d086d29033a3f7ac87127555`: the frozen contracts in
+  `contracts/`, and the Meridian CLI and host in `tests/reference/` that the
+  host acceptance uses.
+
+`tests/test_source_pins.py` fails when a copied file and its `SOURCE.json`
+entry differ. The test cannot see a change to both, so a reviewer compares
+each change of a `SOURCE.json` file with Meridian:
 
 ```sh
-git -C <meridian checkout> ls-tree -r aa5d0cbc4d0baef662e91cc087d8a15e97a76e3e
+git -C <meridian checkout> ls-tree -r <meridian_commit>
 ```
 
 ## Where the other Meridian files went

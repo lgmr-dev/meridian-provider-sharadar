@@ -4,9 +4,9 @@ The files in this directory are under the Apache License 2.0 (`LICENSE`).
 They define how the Meridian host and a plug-in work together. A plug-in is a
 separate process that serves HTTP on the loopback interface.
 
-| Family           | Files                            | Content                                                               |
-| ---------------- | -------------------------------- | --------------------------------------------------------------------- |
-| `plugin-runtime` | `plugin-runtime/v1/openapi.json` | Handshake, ready line, manifest, health, `plugin.json`, problems      |
+| Family           | Files                            | Content                                                              |
+| ---------------- | -------------------------------- | -------------------------------------------------------------------- |
+| `plugin-runtime` | `plugin-runtime/v1/openapi.json` | Handshake, ready line, manifest, health, `plugin.json`, problems     |
 | `tax`            | `tax/v1/openapi.json`            | The 15 tax operations and the typed presentation that the host shows |
 | `market-data`    | `market-data/v1/openapi.json`    | The 7 market-data operations and the table envelope                  |
 
@@ -14,14 +14,14 @@ The design is in issue #147 of the Meridian repository.
 
 ## Status and revision
 
-Each family has `v1/contract.json` with its status and its revision id.
+Each family has `v1/contract.json` with its status and its revision id. The
+three families are `frozen`. The host accepts a plug-in when these conditions
+are true:
 
-- Status `draft`: the contract text can change. The host accepts a plug-in
-  only when the `contract_revision` of the plug-in equals the revision id of
-  the host for that family.
-- Status `frozen`: the major version must be equal, and the minor version
-  must be at least the host minimum. A frozen contract keeps the revision id
-  of its last draft.
+- The major version of its `contract_version` is equal to the host major
+  version, and the minor version is at least the host minimum.
+- A plug-in on the host minimum minor version also has the frozen revision id.
+  A release on an earlier draft text therefore does not load.
 
 The revision id is the SHA-256 (lowercase hex) of the contract text with LF
 line ends:
@@ -31,14 +31,39 @@ line ends:
   followed by `<family>/v1/openapi.json`, because a plug-in implements both
   files.
 
-The status is not in the hashed text, so the freeze does not change the id.
-The examples in `examples/` are not part of the hashed text.
+The status is not in the hashed text. A frozen contract keeps the revision id
+of its last draft text. The examples in `examples/` are not part of the hashed
+text.
+
+## Host rules outside the schema keywords
+
+The schemas state each rule that the host enforces. A JSON Schema keyword
+cannot express some of these rules, so the schema descriptions state them:
+
+- `Table`: the column names are unique.
+- `market-data` answers: the column names, types and nullable values of each
+  table, in order; the units, the dates and the positive close values of
+  `prices`; the date order of each table; the `validate` name; the
+  observation identities and times; and the `provider_plugin` equality with
+  the manifest and the registry entry.
+
+For the `sharadar` provider only, the host also needs these Sharadar relations.
+Each observation identity has the exact keys of its table (`TICKERS`: `provider`,
+`table`, `ticker`; `SF1`: also `dimension`; `SEP` and `SFP`: also `start`), with
+`provider` `sharadar` and the source `SHARADAR/<table>`. A `prices` table with
+rows has a `SEP` or `SFP` primary identity and a `TICKERS` observation of the
+same ticker, and no other observation. A `validate` answer with `valid` true or
+with a `name` has a `TICKERS` observation of the requested ticker.
 
 ## Trust
 
 A plug-in runs with the rights of the user. The bearer token and the loopback
 interface control the session. They are not a sandbox. The owner confirms
 each registry entry on a terminal before the host starts it.
+
+The host passes the proxy and CA variables of its environment to a
+market-data plug-in that it starts. A proxy value with credentials stops the
+start.
 
 ## Artifact
 

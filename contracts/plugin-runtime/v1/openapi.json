@@ -155,7 +155,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["columns", "rows"],
-        "description": "A typed table. The column order is explicit. Each row has one cell for each column. A missing value is null. A null in a column with nullable false makes the host reject the full table. A query with no rows is a table with zero rows.",
+        "description": "A typed table. The column order is explicit. The column names are unique; the host rejects a table with two columns of the same name. Each row has one cell for each column. A missing value is null. A null in a column with nullable false makes the host reject the full table. A query with no rows is a table with zero rows.",
         "properties": {
           "columns": {
             "type": "array",
@@ -298,6 +298,9 @@
       "Credentials": {
         "type": "object",
         "description": "The secrets that the plug-in gets in the handshake, by name. secret is the key in .secrets.json of the data directory; env is an environment variable that has priority.",
+        "propertyNames": {
+          "pattern": "^[a-z0-9][a-z0-9_]{0,63}$"
+        },
         "additionalProperties": {
           "type": "object",
           "additionalProperties": false,
@@ -380,7 +383,55 @@
       "PluginJson": {
         "type": "object",
         "additionalProperties": false,
-        "description": "plugin.json at the root of the version directory of an artifact <id>-<version>-<target>.tar.gz. The archive also holds the OpenAPI files that the plug-in implements and SHA256SUMS over every other file.",
+        "description": "plugin.json at the root of the version directory of an artifact <id>-<version>-<target>.tar.gz. The archive also holds the OpenAPI files that the plug-in implements and SHA256SUMS over every other file. A tax plug-in has a territory binding and the grants tax_dir and plugin_cache. A market-data plug-in has a provider_id or an auxiliary binding and only the grant plugin_cache.",
+        "allOf": [
+          {
+            "if": {
+              "required": ["family"],
+              "properties": {
+                "family": {
+                  "const": "tax"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "binding": {
+                  "required": ["territory"]
+                },
+                "grants": {
+                  "items": {
+                    "enum": ["tax_dir", "plugin_cache"]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": ["family"],
+              "properties": {
+                "family": {
+                  "const": "market-data"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "binding": {
+                  "not": {
+                    "required": ["territory"]
+                  }
+                },
+                "grants": {
+                  "items": {
+                    "const": "plugin_cache"
+                  }
+                }
+              }
+            }
+          }
+        ],
         "required": [
           "id",
           "version",
