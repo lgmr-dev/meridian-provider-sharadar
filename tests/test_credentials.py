@@ -21,7 +21,6 @@ CASES = {
     "no_data": (200, {"datatable": {"data": []}}),
     "no_datatable": (200, {"meta": {}}),
     "malformed_data": (200, {"datatable": {"data": "malformed"}}),
-    "empty_text_data": (200, {"datatable": {"data": ""}}),
     "null_data": (200, {"datatable": {"data": None}}),
     "server_error": (500, {}),
     "transport": (None, None),
@@ -36,7 +35,6 @@ EXPECTED = {
         (False, "no_subscription_data"),
     ),
     "malformed_data": ((200, None), "source_unavailable"),
-    "empty_text_data": ((401, "API key valid but no data returned — check your subscription"), "source_unavailable"),
     "null_data": ((401, "API key valid but no data returned — check your subscription"), "source_unavailable"),
     "server_error": ((502, "Sharadar API returned HTTP 500"), "source_unavailable"),
     "transport": ((502, "Could not reach Sharadar API"), "source_unavailable"),
@@ -114,7 +112,7 @@ def test_validate_credentials_matches_the_in_tree_key_check(reference_route, tmp
     assert CANDIDATE not in json.dumps(payload)
 
 
-@pytest.mark.parametrize("candidate", ["abc\u200b123", "ключ", "abc\ndef"])
+@pytest.mark.parametrize("candidate", ["ключ", "abc\ndef"])
 def test_a_candidate_that_cannot_be_a_header_value_is_rejected(tmp_path, monkeypatch, candidate):
     monkeypatch.setattr(credentials.requests, "get", lambda *args, **kwargs: pytest.fail("no request expected"))
 

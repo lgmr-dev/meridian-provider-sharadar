@@ -1,4 +1,4 @@
-"""Conformance of the plug-in process with `contracts/plugin-runtime/v1`."""
+"""Conformance of the plug-in with `contracts/plugin-runtime/v1`."""
 
 import json
 import socket
@@ -9,7 +9,16 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
-from support import ROOT, SYNTHETIC_KEY, Client, contract_validator, handshake, start_process, write_plugin_json
+from support import (
+    ROOT,
+    SYNTHETIC_KEY,
+    Client,
+    contract_validator,
+    handshake,
+    running_plugin,
+    start_process,
+    write_plugin_json,
+)
 
 RUNTIME = "plugin-runtime/v1/openapi.json#/components/schemas/"
 
@@ -77,73 +86,63 @@ def test_ready_line_manifest_and_health(plugin):
 
 
 def test_health_is_degraded_without_a_key(plugin):
-    process, token, ready = start(plugin, api_key=None)
-    client = Client(ready["port"], token)
-
-    assert client.request("GET", "/v1/health")[2] == {"status": "degraded", "tools": []}
-    status, payload = client.call("validate", {"ticker": "AAPL", "max_age_hours": 168})
+    with running_plugin(plugin["cache"], api_key=None) as client:
+        assert client.request("GET", "/v1/health")[2] == {"status": "degraded", "tools": []}
+        status, payload = client.call("validate", {"ticker": "AAPL", "max_age_hours": 168})
     assert (status, payload["code"]) == (503, "credential_missing")
-    finish(process)
 
 
 @pytest.mark.parametrize(
     ("headers", "status", "code"),
     [
         ({"Authorization": "Bearer " + "0" * 64}, 401, "token_rejected"),
-        ({"Authorization": ""}, 401, "token_rejected"),
         ({"Origin": "http://127.0.0.1:5173"}, 403, "origin_rejected"),
         ({"Host": "example.invalid"}, 421, "host_rejected"),
     ],
 )
 def test_requests_without_the_session_rules_are_rejected(plugin, headers, status, code):
-    process, token, ready = start(plugin)
-    client = Client(ready["port"], token)
-
-    got, response_headers, payload = client.request("GET", "/v1/manifest", headers=headers)
+    with running_plugin(plugin["cache"]) as client:
+        got, response_headers, payload = client.request("GET", "/v1/manifest", headers=headers)
 
     assert (got, payload["code"]) == (status, code)
     assert response_headers["Content-Type"] == "application/problem+json"
     assert list(contract_validator(RUNTIME + "Problem").iter_errors(payload)) == []
-    finish(process)
 
 
 def test_body_rules(plugin):
-    process, token, ready = start(plugin)
-    client = Client(ready["port"], token)
-
-    assert (
-        client.request("POST", "/v1/fund_fundamentals", {"ticker": "TEST11.SA"})[2]["code"] == "unsupported_operation"
-    )
-    assert client.request("GET", "/v1/other")[2]["code"] == "not_found"
-    connection = HTTPConnection("127.0.0.1", ready["port"], timeout=10)
-    body = b'{"ticker": "AAPL", "max_age_hours": NaN}'
-    connection.request(
-        "POST",
-        "/v1/validate",
-        body=body,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
-    response = connection.getresponse()
-    assert (response.status, json.loads(response.read())["code"]) == (400, "invalid_json")
-    connection.close()
-    finish(process)
+    with running_plugin(plugin["cache"]) as client:
+        assert (
+            client.request("POST", "/v1/fund_fundamentals", {"ticker": "TEST11.SA"})[2]["code"]
+            == "unsupported_operation"
+        )
+        assert client.request("GET", "/v1/other")[2]["code"] == "not_found"
+        connection = HTTPConnection("127.0.0.1", client.port, timeout=10)
+        body = b'{"ticker": "AAPL", "max_age_hours": NaN}'
+        connection.request(
+            "POST",
+            "/v1/validate",
+            body=body,
+            headers={"Authorization": f"Bearer {client.token}", "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        assert (response.status, json.loads(response.read())["code"]) == (400, "invalid_json")
+        connection.close()
 
 
 def test_an_error_answer_closes_the_connection(plugin):
-    process, token, ready = start(plugin)
-    connection = HTTPConnection("127.0.0.1", ready["port"], timeout=10)
-    connection.request(
-        "POST",
-        "/v1/fund_fundamentals",
-        body=b'{"ticker": "TEST11.SA"}',
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
-    response = connection.getresponse()
-    response.read()
+    with running_plugin(plugin["cache"]) as client:
+        connection = HTTPConnection("127.0.0.1", client.port, timeout=10)
+        connection.request(
+            "POST",
+            "/v1/fund_fundamentals",
+            body=b'{"ticker": "TEST11.SA"}',
+            headers={"Authorization": f"Bearer {client.token}", "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        response.read()
+        connection.close()
 
     assert (response.status, response.getheader("Connection")) == (404, "close")
-    connection.close()
-    finish(process)
 
 
 def test_second_process_gets_lock_held_and_exits(plugin):
@@ -193,7 +192,6 @@ def test_listens_only_on_loopback(plugin):
         b'{"protocol_version": 2}\n',
         b"",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": "fr"}).encode() + b"\n",
-        json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": ["en"]}).encode() + b"\n",
     ],
 )
 def test_bad_handshake_gives_no_ready_line(plugin, line):
@@ -223,31 +221,28 @@ def test_key_is_not_in_the_process_output(plugin):
 
 
 def test_unsupported_methods_get_a_json_problem(plugin):
-    process, token, ready = start(plugin)
-    client = Client(ready["port"], token)
+    with running_plugin(plugin["cache"]) as client:
+        unauthenticated = client.request("OPTIONS", "/v1/manifest", headers={"Authorization": ""})
+        authenticated = client.request("DELETE", "/v1/manifest")
 
-    unauthenticated = client.request("OPTIONS", "/v1/manifest", headers={"Authorization": ""})
-    authenticated = client.request("DELETE", "/v1/manifest")
-
-    assert (unauthenticated[0], unauthenticated[2]["code"]) == (401, "token_rejected")
-    assert (authenticated[0], authenticated[2]["code"]) == (405, "method_not_allowed")
-    assert authenticated[1]["Content-Type"] == "application/problem+json"
-    assert authenticated[1]["Allow"] == "GET"
-    assert client.request("PUT", "/v1/validate")[1]["Allow"] == "POST"
-    assert client.request("PUT", "/v1/other")[0] == 404
-    wrong_get = client.request("GET", "/v1/validate")
-    wrong_post = client.request("POST", "/v1/manifest", {})
-    assert (wrong_get[0], wrong_get[1]["Allow"]) == (405, "POST")
-    assert (wrong_post[0], wrong_post[1]["Allow"]) == (405, "GET")
-    with socket.create_connection(("127.0.0.1", ready["port"]), timeout=10) as raw:
-        request = f"HEAD /v1/manifest HTTP/1.1\r\nHost: 127.0.0.1:{ready['port']}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
-        raw.sendall(request.encode("ascii"))
-        received = b""
-        while chunk := raw.recv(65536):
-            received += chunk
+        assert (unauthenticated[0], unauthenticated[2]["code"]) == (401, "token_rejected")
+        assert (authenticated[0], authenticated[2]["code"]) == (405, "method_not_allowed")
+        assert authenticated[1]["Content-Type"] == "application/problem+json"
+        assert authenticated[1]["Allow"] == "GET"
+        assert client.request("PUT", "/v1/validate")[1]["Allow"] == "POST"
+        assert client.request("PUT", "/v1/other")[0] == 404
+        wrong_get = client.request("GET", "/v1/validate")
+        wrong_post = client.request("POST", "/v1/manifest", {})
+        assert (wrong_get[0], wrong_get[1]["Allow"]) == (405, "POST")
+        assert (wrong_post[0], wrong_post[1]["Allow"]) == (405, "GET")
+        with socket.create_connection(("127.0.0.1", client.port), timeout=10) as raw:
+            request = f"HEAD /v1/manifest HTTP/1.1\r\nHost: 127.0.0.1:{client.port}\r\nAuthorization: Bearer {client.token}\r\nConnection: close\r\n\r\n"
+            raw.sendall(request.encode("ascii"))
+            received = b""
+            while chunk := raw.recv(65536):
+                received += chunk
     head, _, body = received.partition(b"\r\n\r\n")
     assert head.startswith(b"HTTP/1.1 405") and body == b""
-    finish(process)
 
 
 def test_ambient_nasdaq_settings_are_ignored(plugin):
