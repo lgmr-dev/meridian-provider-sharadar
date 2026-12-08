@@ -253,12 +253,13 @@ def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, tic
     assert json.loads(payload["provenance"]["identity"])["start"] == START
 
 
-def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsys):
+@pytest.mark.parametrize("ticker", ["AAPL", "SPY"])
+def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsys, ticker):
     provider = reference(paths)
 
     def engine_path():
-        provider.get_price_currency("AAPL")
-        provider.download_prices_csv("AAPL", str(paths["csv"]), START)
+        provider.get_price_currency(ticker)
+        provider.download_prices_csv(ticker, str(paths["csv"]), START)
 
     _result, expected = captured(provider, engine_path)
     shutil.copytree(paths["reference"], paths["plugin"])
@@ -267,7 +268,7 @@ def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsy
     with running_plugin(paths["plugin"]) as client:
         payload = checked(
             "prices",
-            *client.call("prices", {"ticker": "AAPL", "start": START, "force_refresh": False, "max_age_hours": 168}),
+            *client.call("prices", {"ticker": ticker, "start": START, "force_refresh": False, "max_age_hours": 168}),
         )
 
     assert len(tables.calls) == calls
@@ -285,18 +286,19 @@ UNAVAILABLE = (503, "urn:meridian:market-data:source_unavailable", "source_unava
 INVALID = (502, "urn:meridian:market-data:source_invalid", "source_invalid")
 
 
-@pytest.mark.parametrize("kind", sorted(STATEMENTS))
-def test_sf1_failure_is_unavailable_where_the_in_tree_result_is_empty(tables, paths, kind):
+def test_sf1_failure_is_unavailable_where_the_in_tree_result_is_empty(tables, paths):
     tables.fail.add("SF1")
-    mapping, method = STATEMENTS[kind]
-    assert getattr(reference(paths), method)("AAPL").empty
+    for _mapping, method in STATEMENTS.values():
+        assert getattr(reference(paths), method)("AAPL").empty
     assert reference(paths).get_dividends("AAPL").empty
 
     with running_plugin(paths["plugin"]) as client:
-        statements = client.call("statements", {"ticker": "AAPL", "kind": kind, "max_age_hours": 168})
+        statements = [
+            client.call("statements", {"ticker": "AAPL", "kind": kind, "max_age_hours": 168}) for kind in STATEMENTS
+        ]
         dividends = client.call("dividends", {"ticker": "AAPL", "max_age_hours": 168})
 
-    assert problem(*statements) == UNAVAILABLE
+    assert [problem(*result) for result in statements] == [UNAVAILABLE] * len(STATEMENTS)
     assert problem(*dividends) == UNAVAILABLE
 
 

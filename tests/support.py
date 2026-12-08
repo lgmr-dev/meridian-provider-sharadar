@@ -167,7 +167,7 @@ def _make_sf1_rows() -> list[dict]:
                 "fcf": 180_000_000,
                 "depamor": 54_000_000,
                 "ncfdiv": None if year == 2022 else -50_000_000.0 / scale,
-                "ncfdebt": 20_000_000,
+                "ncfdebt": -20_000_000 if year == 2023 else 20_000_000,
                 "price": 120.0 / scale,
             }
         )

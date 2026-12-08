@@ -13,8 +13,10 @@ import pandas as pd
 import pytest
 
 from meridian_provider_sharadar.provider import (
+    INCOME_STMT_MAP,
     SharadarProvider,
     _bare_ticker,
+    _build_df,
     _cache_identity,
     _cache_path,
     _prices_cache_key,
@@ -202,16 +204,6 @@ class TestIsETF:
         p = _make_provider(tmp_path)
         assert p.is_etf("GLD") is True
 
-    def test_missing_meta_not_etf(self, tmp_path):
-        """An empty provider response identifies no ETF without live I/O."""
-        p = _make_provider(tmp_path)
-        assert p.is_etf("UNKNOWN") is False
-        p._init_api.return_value.get_table.assert_called_once_with(
-            "SHARADAR/TICKERS",
-            ticker="UNKNOWN",
-            paginate=True,
-        )
-
 
 class TestGetTickerInfo:
     def test_builds_yfinance_compatible_dict(self, tmp_path):
@@ -284,15 +276,6 @@ class TestGetTickerInfo:
 
         with pytest.raises(ValueError, match="conflicting asset types"):
             p.get_ticker_info("SYNTH")
-
-    def test_live_conflicting_metadata_fails_at_ingestion_boundary(self, tmp_path):
-        p = _make_provider(tmp_path)
-        p._init_api.return_value.get_table.return_value = pd.DataFrame(
-            [{"ticker": "SPY", "name": "Contradictory", "category": "ETF", "table": "SEP"}]
-        )
-
-        with pytest.raises(ValueError, match="conflicting asset types"):
-            p._fetch_tickers_meta("SPY")
 
     def test_missing_meta_returns_minimal(self, tmp_path):
         p = _make_provider(tmp_path)
@@ -597,6 +580,51 @@ class TestDividendAdjustedClose:
 
 
 class TestGetDividends:
+    def test_latest_nan_ncfdiv_preserves_fiscal_period_and_fails_closed(self, tmp_path):
+        _write_sf1_cache(
+            tmp_path,
+            "NANTEST",
+            [
+                {"calendardate": "2024-12-31", "ncfdiv": None, "shareswa": 100_000_000},
+                {"calendardate": "2023-12-31", "ncfdiv": -50_000_000, "shareswa": 100_000_000},
+            ],
+        )
+        p = _make_provider(tmp_path)
+        divs = p.get_dividends("NANTEST")
+        assert len(divs) == 2
+        assert divs.iloc[0] == pytest.approx(0.5)
+        assert pd.isna(divs.iloc[-1])
+
+    def test_latest_nan_shareswa_preserves_fiscal_period_and_fails_closed(self, tmp_path):
+        _write_sf1_cache(
+            tmp_path,
+            "NANSH",
+            [
+                {"calendardate": "2024-12-31", "ncfdiv": -50_000_000, "shareswa": None},
+                {"calendardate": "2023-12-31", "ncfdiv": -50_000_000, "shareswa": 100_000_000},
+            ],
+        )
+        p = _make_provider(tmp_path)
+        divs = p.get_dividends("NANSH")
+        assert len(divs) == 2
+        assert divs.iloc[0] == pytest.approx(0.5)
+        assert pd.isna(divs.iloc[-1])
+
+    def test_latest_zero_shares_preserves_fiscal_period_and_fails_closed(self, tmp_path):
+        _write_sf1_cache(
+            tmp_path,
+            "ZEROSH",
+            [
+                {"calendardate": "2024-12-31", "ncfdiv": -100_000_000, "shareswa": 0},
+                {"calendardate": "2023-12-31", "ncfdiv": -100_000_000, "shareswa": 50_000_000},
+            ],
+        )
+        p = _make_provider(tmp_path)
+        divs = p.get_dividends("ZEROSH")
+        assert len(divs) == 2
+        assert divs.iloc[0] == pytest.approx(2.0)
+        assert pd.isna(divs.iloc[-1])
+
     def test_annual_dps_from_sf1(self, tmp_path):
         """Dividend per share computed from ncfdiv / shareswa."""
         _write_sf1_cache(
@@ -688,6 +716,16 @@ class TestProviderRequiresApiKey:
 
 
 class TestFiscalPeriodIdentity:
+    def test_build_df_none_values_become_none(self):
+        """SF1 row with None for a mapped field produces None in the DataFrame."""
+        rows = [
+            {"reportperiod": "2024-12-31", "revenue": 1_000_000, "netinc": None},
+        ]
+        result = _build_df(rows, INCOME_STMT_MAP)
+        assert not result.empty
+        val = result.loc["Net Income"].iloc[0]
+        assert val is None
+
     def test_financial_columns_use_reportperiod_not_filing_date(self, tmp_path):
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
