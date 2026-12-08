@@ -394,7 +394,7 @@ def test_max_age_hours_bounds_the_raw_cache(tables, paths, max_age, refetch):
         checked("statements", *client.call("statements", {"ticker": "AAPL", "kind": "income", "max_age_hours": 168}))
         envelope_path = paths["plugin"] / "cache" / "sharadar" / "AAPL_SF1.json"
         envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
-        old = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=30)
+        old = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=25)
         envelope["source_fetched_at"] = old.isoformat()
         envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
         calls = len(tables.calls)
