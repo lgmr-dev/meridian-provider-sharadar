@@ -259,9 +259,9 @@ def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsy
 
     def engine_path():
         provider.get_price_currency(ticker)
-        provider.download_prices_csv(ticker, str(paths["csv"]), START)
+        return provider.download_prices_csv(ticker, str(paths["csv"]), START)
 
-    _result, expected = captured(provider, engine_path)
+    path, expected = captured(provider, engine_path)
     shutil.copytree(paths["reference"], paths["plugin"])
     calls = len(tables.calls)
 
@@ -272,6 +272,9 @@ def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsy
         )
 
     assert len(tables.calls) == calls
+    rebuilt = paths["csv"] / "rebuilt.csv"
+    decode_price_frame(payload["table"]).to_csv(rebuilt)
+    assert rebuilt.read_bytes() == Path(path).read_bytes()
     assert_observations(payload, expected, same_time=True)
     assert payload["provenance"]["source_fetched_at"] is not None
 

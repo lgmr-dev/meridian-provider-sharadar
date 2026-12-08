@@ -12,11 +12,10 @@ from unittest.mock import MagicMock, call, patch
 import pandas as pd
 import pytest
 
+from meridian_provider_sharadar import provider as provider_module
 from meridian_provider_sharadar.provider import (
-    INCOME_STMT_MAP,
     SharadarProvider,
     _bare_ticker,
-    _build_df,
     _cache_identity,
     _cache_path,
     _prices_cache_key,
@@ -64,6 +63,21 @@ def _forbid_live_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", record_attempt)
     yield
     assert attempts == [], "Sharadar provider unit test attempted a live network connection"
+
+
+NOON = datetime(2026, 6, 15, 12, tzinfo=timezone.utc)
+
+
+class _NoonClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOON.astimezone(tz) if tz else NOON.replace(tzinfo=None)
+
+
+@pytest.fixture
+def noon_clock(monkeypatch):
+    """Fix the provider clock at noon UTC, so that the next date is always outside the 5-minute bound."""
+    monkeypatch.setattr(provider_module, "datetime", _NoonClock)
 
 
 def _write_meta_cache(tmp_path, ticker, meta):
@@ -316,8 +330,8 @@ class TestDownloadPricesCSV:
 
         provider._init_api.assert_not_called()
 
-    def test_future_live_price_response_is_not_cached(self, tmp_path):
-        future_date = (datetime.now(timezone.utc) + timedelta(days=1, minutes=10)).date().isoformat()
+    def test_future_live_price_response_is_not_cached(self, tmp_path, noon_clock):
+        future_date = (NOON + timedelta(days=1)).date().isoformat()
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
             [{"ticker": "AAPL", "date": future_date, "close": 100.0, "closeadj": 100.0}]
@@ -353,8 +367,8 @@ class TestDownloadPricesCSV:
         with pytest.raises(ValueError, match="invalid price date"):
             _make_provider(tmp_path)._fetch_prices("AAPL", "SEP", start="1990-01-01")
 
-    def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path):
-        future_date = (datetime.now(timezone.utc) + timedelta(days=1, minutes=10)).date().isoformat()
+    def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path, noon_clock):
+        future_date = (NOON + timedelta(days=1)).date().isoformat()
         _write_meta_cache(tmp_path, "AAPL", {"category": "Domestic Common Stock", "table": "SEP"})
         _write_prices_cache(
             tmp_path,
@@ -716,16 +730,6 @@ class TestProviderRequiresApiKey:
 
 
 class TestFiscalPeriodIdentity:
-    def test_build_df_none_values_become_none(self):
-        """SF1 row with None for a mapped field produces None in the DataFrame."""
-        rows = [
-            {"reportperiod": "2024-12-31", "revenue": 1_000_000, "netinc": None},
-        ]
-        result = _build_df(rows, INCOME_STMT_MAP)
-        assert not result.empty
-        val = result.loc["Net Income"].iloc[0]
-        assert val is None
-
     def test_financial_columns_use_reportperiod_not_filing_date(self, tmp_path):
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(

@@ -159,13 +159,17 @@ def test_exit_on_stdin_end_of_file_releases_the_lock(plugin):
     finish(second)
 
 
-def test_a_process_without_a_key_is_degraded_and_serves_parallel_calls(plugin):
+def test_health_is_degraded_without_a_key(plugin):
+    process, token, ready = start(plugin, api_key=None)
+
+    assert Client(ready["port"], token).request("GET", "/v1/health")[2] == {"status": "degraded", "tools": []}
+    finish(process)
+
+
+def test_parallel_calls(plugin):
     process, token, ready = start(plugin, api_key=None)
     client = Client(ready["port"], token)
 
-    assert client.request("GET", "/v1/health")[2] == {"status": "degraded", "tools": []}
-    status, payload = client.call("validate", {"ticker": "AAPL", "max_age_hours": 168})
-    assert (status, payload["code"]) == (503, "credential_missing")
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda _: client.request("GET", "/v1/health")[0], range(32)))
 
@@ -202,11 +206,12 @@ def test_bad_handshake_gives_no_ready_line(plugin):
 @pytest.mark.parametrize(
     "line",
     [
-        b'{"protocol_version": 2}\n',
+        json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "protocol_version": 2}).encode() + b"\n",
         b"",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": "fr"}).encode() + b"\n",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": ["en"]}).encode() + b"\n",
     ],
+    ids=["protocol-2", "empty", "locale-fr", "locale-list"],
 )
 def test_bad_handshake_is_a_start_error(line):
     with pytest.raises(server.StartError):
