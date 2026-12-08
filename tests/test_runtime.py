@@ -85,13 +85,6 @@ def test_ready_line_manifest_and_health(plugin):
     assert stdout == b""
 
 
-def test_health_is_degraded_without_a_key(plugin):
-    with running_plugin(plugin["cache"], api_key=None) as client:
-        assert client.request("GET", "/v1/health")[2] == {"status": "degraded", "tools": []}
-        status, payload = client.call("validate", {"ticker": "AAPL", "max_age_hours": 168})
-    assert (status, payload["code"]) == (503, "credential_missing")
-
-
 @pytest.mark.parametrize(
     ("headers", "status", "code"),
     [
@@ -168,9 +161,11 @@ def test_parallel_calls(plugin):
     client = Client(ready["port"], token)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda _: client.request("GET", "/v1/health")[0], range(32)))
+        results = list(pool.map(lambda _: client.request("GET", "/v1/health"), range(32)))
+    status, payload = client.call("validate", {"ticker": "AAPL", "max_age_hours": 168})
 
-    assert results == [200] * 32
+    assert [(got, body) for got, _headers, body in results] == [(200, {"status": "degraded", "tools": []})] * 32
+    assert (status, payload["code"]) == (503, "credential_missing")
     finish(process)
 
 
@@ -192,6 +187,7 @@ def test_listens_only_on_loopback(plugin):
         b'{"protocol_version": 2}\n',
         b"",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": "fr"}).encode() + b"\n",
+        json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": ["en"]}).encode() + b"\n",
     ],
 )
 def test_bad_handshake_gives_no_ready_line(plugin, line):

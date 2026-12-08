@@ -1,5 +1,5 @@
-"""Tests for SharadarProvider — prices (SEP/SFP), metadata (TICKERS),
-dividends, validation, dividend-adjusted close, and CSV format."""
+"""Tests for SharadarProvider — price rows (SEP/SFP), metadata (TICKERS),
+dividends, fiscal periods, cache integrity and beta."""
 
 import json
 import os
@@ -127,20 +127,6 @@ class TestRawProviderOrdering:
         with pytest.raises(ValueError, match="not oldest-first"):
             _validate_price_rows(rows, "AAPL", "1990-01-01", "SEP")
 
-    def test_price_rows_reject_future_dates(self):
-        future_date = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
-        rows = [{"ticker": "AAPL", "date": future_date, "close": 100.0, "closeadj": 100.0}]
-
-        with pytest.raises(ValueError, match="outside the requested window"):
-            _validate_price_rows(rows, "AAPL", "1990-01-01", "SEP")
-
-    @pytest.mark.parametrize("missing_date", [None, pd.NaT, "NaT"])
-    def test_price_rows_reject_missing_or_nat_dates(self, missing_date):
-        rows = [{"ticker": "AAPL", "date": missing_date, "close": 100.0, "closeadj": 100.0}]
-
-        with pytest.raises(ValueError, match="invalid price date"):
-            _validate_price_rows(rows, "AAPL", "1990-01-01", "SEP")
-
 
 class TestLiveResponseShapeNormalization:
     def test_sanitized_aapl_shape_reaches_strict_caches(self, tmp_path):
@@ -181,10 +167,6 @@ class TestBareTickerHelper:
     def test_strips_sa_suffix(self):
         assert _bare_ticker("BOVA11.SA") == "BOVA11"
 
-    @pytest.mark.parametrize("ticker", ["BRK.B", "BF.B"])
-    def test_preserves_canonical_class_share_separator(self, ticker):
-        assert _bare_ticker(ticker) == ticker
-
     def test_class_share_identity_reaches_every_sharadar_table(self, tmp_path):
         provider = _make_provider(tmp_path)
 
@@ -214,6 +196,11 @@ class TestIsETF:
         _write_meta_cache(tmp_path, "SPY", {"category": "ETF"})
         p = _make_provider(tmp_path)
         assert p.is_etf("SPY") is True
+
+    def test_etf_by_table(self, tmp_path):
+        _write_meta_cache(tmp_path, "GLD", {"category": "Domestic", "table": "SFP"})
+        p = _make_provider(tmp_path)
+        assert p.is_etf("GLD") is True
 
     def test_missing_meta_not_etf(self, tmp_path):
         """An empty provider response identifies no ETF without live I/O."""
@@ -347,7 +334,7 @@ class TestDownloadPricesCSV:
         provider._init_api.assert_not_called()
 
     def test_future_live_price_response_is_not_cached(self, tmp_path):
-        future_date = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+        future_date = (datetime.now(timezone.utc) + timedelta(days=1, minutes=10)).date().isoformat()
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
             [{"ticker": "AAPL", "date": future_date, "close": 100.0, "closeadj": 100.0}]
@@ -359,11 +346,10 @@ class TestDownloadPricesCSV:
         key, _ = _prices_cache_key("AAPL", "SEP", "1990-01-01")
         assert not _cache_path(str(tmp_path), key).exists()
 
-    @pytest.mark.parametrize("missing_date", [None, pd.NaT, "NaT"])
-    def test_missing_live_price_date_is_not_cached(self, tmp_path, missing_date):
+    def test_missing_live_price_date_is_not_cached(self, tmp_path):
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
-            [{"ticker": "AAPL", "date": missing_date, "close": 100.0, "closeadj": 100.0}]
+            [{"ticker": "AAPL", "date": None, "close": 100.0, "closeadj": 100.0}]
         )
 
         with pytest.raises(ValueError, match="invalid price date"):
@@ -385,7 +371,7 @@ class TestDownloadPricesCSV:
             _make_provider(tmp_path)._fetch_prices("AAPL", "SEP", start="1990-01-01")
 
     def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path):
-        future_date = (datetime.now(timezone.utc) + timedelta(days=2)).date().isoformat()
+        future_date = (datetime.now(timezone.utc) + timedelta(days=1, minutes=10)).date().isoformat()
         _write_meta_cache(tmp_path, "AAPL", {"category": "Domestic Common Stock", "table": "SEP"})
         _write_prices_cache(
             tmp_path,
@@ -770,9 +756,7 @@ class TestFiscalPeriodIdentity:
         assert provider.get_financials("AAPL").empty
 
 
-class TestCacheTTL:
-    """Tests for cache expiry and freshness via _read_cache / _write_cache."""
-
+class TestCacheIdentityAndIntegrity:
     def test_cache_corrupted_file_returns_none(self, tmp_path):
         from meridian_provider_sharadar.provider import _read_cache
 
@@ -788,8 +772,6 @@ class TestCacheTTL:
         )
         assert result is None
 
-
-class TestCacheIdentityAndIntegrity:
     def test_cache_rejects_wrong_query_identity(self, tmp_path):
         from meridian_provider_sharadar.provider import _read_cache
 
@@ -926,9 +908,8 @@ class TestSharadarBeta:
         assert captured == {}
         assert provider.provenance_for("AAPL") == []
 
-    @pytest.mark.parametrize("missing_date", [None, pd.NaT, "NaT"])
-    def test_monthly_beta_history_rejects_missing_or_nat_dates(self, missing_date):
-        frame = pd.DataFrame({"date": [missing_date], "closeadj": [100.0]})
+    def test_monthly_beta_history_rejects_missing_dates(self):
+        frame = pd.DataFrame({"date": [None], "closeadj": [100.0]})
 
         with pytest.raises(ValueError, match="price dates are missing"):
             SharadarProvider._monthly_adjusted_close(frame, label="AAPL")

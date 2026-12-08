@@ -97,7 +97,7 @@ def running_plugin(cache_dir: Path, api_key: str | None = SYNTHETIC_KEY):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(context, token, port))
     httpd.daemon_threads = True
     port["value"] = httpd.server_address[1]
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         yield Client(port["value"], token)
