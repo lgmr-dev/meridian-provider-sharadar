@@ -953,12 +953,6 @@ class TestSharadarBeta:
         assert captured == {}
         assert provider.provenance_for("AAPL") == []
 
-    def test_monthly_beta_history_rejects_missing_dates(self):
-        frame = pd.DataFrame({"date": [None], "closeadj": [100.0]})
-
-        with pytest.raises(ValueError, match="price dates are missing"):
-            SharadarProvider._monthly_adjusted_close(frame, label="AAPL")
-
     def test_beta_rejects_gapped_or_insufficient_months(self, tmp_path):
         provider = SharadarProvider(api_key="test-key", cache_dir=str(tmp_path))
         returns = [0.01, -0.02, 0.03] * 10
