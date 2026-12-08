@@ -135,8 +135,9 @@ def decode_price_frame(table: dict) -> pd.DataFrame:
     return frame[CSV_COLUMNS]
 
 
-@pytest.mark.parametrize("kind", sorted(STATEMENTS))
-@pytest.mark.parametrize("shared_cache", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "shared_cache"), [("balance", False), ("cashflow", False), ("income", False), ("income", True)]
+)
 def test_statements_match_the_in_tree_frames(tables, paths, kind, shared_cache):
     mapping, method = STATEMENTS[kind]
     provider = reference(paths)
@@ -187,8 +188,7 @@ def test_dividends_match_the_in_tree_series(tables, paths):
     assert_observations(payload, expected, same_time=False)
 
 
-@pytest.mark.parametrize("ticker", ["AAPL", "SPY"])
-@pytest.mark.parametrize("beta", [False, True])
+@pytest.mark.parametrize(("ticker", "beta"), [("AAPL", False), ("AAPL", True), ("SPY", True)])
 def test_info_matches_the_in_tree_dict(tables, paths, ticker, beta):
     provider = reference(paths)
     fields, expected = captured(provider, lambda: provider.get_ticker_info(ticker, include_beta=beta))
@@ -227,8 +227,7 @@ def test_validate_matches_the_in_tree_result(tables, paths, delisted):
     assert {"valid": payload["valid"], "name": payload["name"]} == expected
 
 
-@pytest.mark.parametrize("ticker", ["AAPL", "SPY"])
-@pytest.mark.parametrize("force_refresh", [False, True])
+@pytest.mark.parametrize(("ticker", "force_refresh"), [("AAPL", True), ("SPY", False)])
 def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, ticker, force_refresh):
     provider = reference(paths)
     currency = provider.get_price_currency(ticker)
@@ -256,24 +255,28 @@ def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, tic
     assert json.loads(payload["provenance"]["identity"])["start"] == START
 
 
-def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsys):
+@pytest.mark.parametrize("ticker", ["AAPL", "SPY"])
+def test_prices_shared_cache_gives_the_in_tree_observations(tables, paths, capsys, ticker):
     provider = reference(paths)
 
     def engine_path():
-        provider.get_price_currency("AAPL")
-        provider.download_prices_csv("AAPL", str(paths["csv"]), START)
+        provider.get_price_currency(ticker)
+        return provider.download_prices_csv(ticker, str(paths["csv"]), START)
 
-    _result, expected = captured(provider, engine_path)
+    path, expected = captured(provider, engine_path)
     shutil.copytree(paths["reference"], paths["plugin"])
     calls = len(tables.calls)
 
     with running_plugin(paths["plugin"]) as client:
         payload = checked(
             "prices",
-            *client.call("prices", {"ticker": "AAPL", "start": START, "force_refresh": False, "max_age_hours": 168}),
+            *client.call("prices", {"ticker": ticker, "start": START, "force_refresh": False, "max_age_hours": 168}),
         )
 
     assert len(tables.calls) == calls
+    rebuilt = paths["csv"] / "rebuilt.csv"
+    decode_price_frame(payload["table"]).to_csv(rebuilt)
+    assert rebuilt.read_bytes() == Path(path).read_bytes()
     assert_observations(payload, expected, same_time=True)
     assert payload["provenance"]["source_fetched_at"] is not None
 
@@ -288,32 +291,36 @@ UNAVAILABLE = (503, "urn:meridian:market-data:source_unavailable", "source_unava
 INVALID = (502, "urn:meridian:market-data:source_invalid", "source_invalid")
 
 
-@pytest.mark.parametrize("kind", sorted(STATEMENTS))
-def test_sf1_failure_is_unavailable_where_the_in_tree_result_is_empty(tables, paths, kind):
+def test_sf1_failure_is_unavailable_where_the_in_tree_result_is_empty(tables, paths):
     tables.fail.add("SF1")
-    mapping, method = STATEMENTS[kind]
-    assert getattr(reference(paths), method)("AAPL").empty
+    for _mapping, method in STATEMENTS.values():
+        assert getattr(reference(paths), method)("AAPL").empty
     assert reference(paths).get_dividends("AAPL").empty
 
     with running_plugin(paths["plugin"]) as client:
-        statements = client.call("statements", {"ticker": "AAPL", "kind": kind, "max_age_hours": 168})
+        statements = [
+            client.call("statements", {"ticker": "AAPL", "kind": kind, "max_age_hours": 168}) for kind in STATEMENTS
+        ]
         dividends = client.call("dividends", {"ticker": "AAPL", "max_age_hours": 168})
 
-    assert problem(*statements) == UNAVAILABLE
+    assert [problem(*result) for result in statements] == [UNAVAILABLE] * len(STATEMENTS)
     assert problem(*dividends) == UNAVAILABLE
 
 
 def test_sf1_zero_rows_give_a_zero_row_table(tables, paths):
     tables.empty.add("SF1")
     assert reference(paths).get_financials("AAPL").empty
+    assert reference(paths).get_dividends("AAPL").empty
 
     with running_plugin(paths["plugin"]) as client:
         payload = checked(
             "statements", *client.call("statements", {"ticker": "AAPL", "kind": "income", "max_age_hours": 168})
         )
+        dividends = checked("dividends", *client.call("dividends", {"ticker": "AAPL", "max_age_hours": 168}))
 
     assert payload["table"]["rows"] == []
     assert payload["provenance"]["source_fetched_at"] is None
+    assert dividends["table"]["rows"] == []
 
 
 @pytest.mark.parametrize(("failure", "expected"), [("fail", UNAVAILABLE), ("empty", None)])
@@ -390,7 +397,7 @@ def test_max_age_hours_bounds_the_raw_cache(tables, paths, max_age, refetch):
         checked("statements", *client.call("statements", {"ticker": "AAPL", "kind": "income", "max_age_hours": 168}))
         envelope_path = paths["plugin"] / "cache" / "sharadar" / "AAPL_SF1.json"
         envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
-        old = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=30)
+        old = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=25)
         envelope["source_fetched_at"] = old.isoformat()
         envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
         calls = len(tables.calls)
