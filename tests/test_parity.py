@@ -227,8 +227,8 @@ def test_validate_matches_the_in_tree_result(tables, paths, delisted):
     assert {"valid": payload["valid"], "name": payload["name"]} == expected
 
 
-@pytest.mark.parametrize("ticker", ["AAPL", "SPY"])
-def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, ticker):
+@pytest.mark.parametrize(("ticker", "force_refresh"), [("AAPL", True), ("SPY", False)])
+def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, ticker, force_refresh):
     provider = reference(paths)
     currency = provider.get_price_currency(ticker)
     path = provider.download_prices_csv(ticker, str(paths["csv"]), START, force_refresh=True)
@@ -238,7 +238,9 @@ def test_prices_rebuild_the_in_tree_csv_byte_for_byte(tables, paths, capsys, tic
     with running_plugin(paths["plugin"]) as client:
         payload = checked(
             "prices",
-            *client.call("prices", {"ticker": ticker, "start": START, "force_refresh": False, "max_age_hours": 168}),
+            *client.call(
+                "prices", {"ticker": ticker, "start": START, "force_refresh": force_refresh, "max_age_hours": 168}
+            ),
         )
 
     assert payload["price_currency"] == currency

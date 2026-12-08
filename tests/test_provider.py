@@ -5,7 +5,7 @@ import json
 import os
 import socket
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
@@ -65,19 +65,19 @@ def _forbid_live_network(monkeypatch):
     assert attempts == [], "Sharadar provider unit test attempted a live network connection"
 
 
-NOON = datetime(2026, 6, 15, 12, tzinfo=timezone.utc)
+CLOCK = datetime(2026, 6, 15, 23, 50, tzinfo=timezone.utc)
 
 
-class _NoonClock(datetime):
+class _FixedClock(datetime):
     @classmethod
-    def now(cls, tz=None):
-        return NOON.astimezone(tz) if tz else NOON.replace(tzinfo=None)
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return CLOCK.astimezone(tz) if tz else CLOCK.replace(tzinfo=None)
 
 
 @pytest.fixture
-def noon_clock(monkeypatch):
-    """Fix the provider clock at noon UTC, so that the next date is always outside the 5-minute bound."""
-    monkeypatch.setattr(provider_module, "datetime", _NoonClock)
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fix the provider clock 10 minutes before the next date, 5 minutes past the future bound."""
+    monkeypatch.setattr(provider_module, "datetime", _FixedClock)
 
 
 def _write_meta_cache(tmp_path, ticker, meta):
@@ -212,6 +212,7 @@ class TestIsETF:
         _write_meta_cache(tmp_path, "SPY", {"category": "ETF"})
         p = _make_provider(tmp_path)
         assert p.is_etf("SPY") is True
+        assert p.get_ticker_info("SPY")["quoteType"] == "ETF"
 
     def test_etf_by_table(self, tmp_path):
         _write_meta_cache(tmp_path, "GLD", {"category": "Domestic", "table": "SFP"})
@@ -330,8 +331,8 @@ class TestDownloadPricesCSV:
 
         provider._init_api.assert_not_called()
 
-    def test_future_live_price_response_is_not_cached(self, tmp_path, noon_clock):
-        future_date = (NOON + timedelta(days=1)).date().isoformat()
+    def test_future_live_price_response_is_not_cached(self, tmp_path, fixed_clock):
+        future_date = (CLOCK + timedelta(days=1)).date().isoformat()
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
             [{"ticker": "AAPL", "date": future_date, "close": 100.0, "closeadj": 100.0}]
@@ -367,8 +368,8 @@ class TestDownloadPricesCSV:
         with pytest.raises(ValueError, match="invalid price date"):
             _make_provider(tmp_path)._fetch_prices("AAPL", "SEP", start="1990-01-01")
 
-    def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path, noon_clock):
-        future_date = (NOON + timedelta(days=1)).date().isoformat()
+    def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path, fixed_clock):
+        future_date = (CLOCK + timedelta(days=1)).date().isoformat()
         _write_meta_cache(tmp_path, "AAPL", {"category": "Domestic Common Stock", "table": "SEP"})
         _write_prices_cache(
             tmp_path,

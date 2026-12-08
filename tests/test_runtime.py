@@ -141,22 +141,17 @@ def test_an_error_answer_closes_the_connection(plugin):
     assert (response.status, response.getheader("Connection")) == (404, "close")
 
 
-def test_second_process_gets_lock_held_and_exits(plugin):
+def test_the_lock_holds_until_the_first_process_reads_stdin_end_of_file(plugin: dict) -> None:
     first, _token, _ready = start(plugin)
     second, _token, ready = start(plugin)
 
     assert ready == {"error": "lock_held"}
     assert second.wait(timeout=10) == 0
     finish(first)
-
-
-def test_exit_on_stdin_end_of_file_releases_the_lock(plugin):
-    first, _token, _ready = start(plugin)
-    finish(first)
-    second, _token, ready = start(plugin)
+    third, _token, ready = start(plugin)
 
     assert set(ready) == {"port"}
-    finish(second)
+    finish(third)
 
 
 def test_health_is_degraded_without_a_key(plugin):
@@ -213,7 +208,7 @@ def test_bad_handshake_gives_no_ready_line(plugin):
     ],
     ids=["protocol-2", "empty", "locale-fr", "locale-list"],
 )
-def test_bad_handshake_is_a_start_error(line):
+def test_bad_handshake_is_a_start_error(line: bytes) -> None:
     with pytest.raises(server.StartError):
         server.read_handshake(io.BytesIO(line))
 
