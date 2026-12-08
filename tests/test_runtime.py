@@ -184,11 +184,13 @@ def test_bad_handshake_gives_no_ready_line(plugin):
     "line",
     [
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "protocol_version": 2}).encode() + b"\n",
+        json.dumps({k: v for k, v in handshake(Path("/tmp/c"), Path("/tmp/l")).items() if k != "token"}).encode()
+        + b"\n",
         b"",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": "fr"}).encode() + b"\n",
         json.dumps({**handshake(Path("/tmp/c"), Path("/tmp/l")), "locale": ["en"]}).encode() + b"\n",
     ],
-    ids=["protocol-2", "empty", "locale-fr", "locale-list"],
+    ids=["protocol-2", "missing-token", "empty", "locale-fr", "locale-list"],
 )
 def test_bad_handshake_is_a_start_error(line: bytes) -> None:
     with pytest.raises(server.StartError):

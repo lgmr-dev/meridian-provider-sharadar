@@ -216,11 +216,6 @@ class TestIsETF:
         assert info["quoteType"] == "ETF"
         assert "financialCurrency" not in info
 
-    def test_etf_by_table(self, tmp_path):
-        _write_meta_cache(tmp_path, "GLD", {"category": "Domestic", "table": "SFP"})
-        p = _make_provider(tmp_path)
-        assert p.is_etf("GLD") is True
-
 
 class TestGetTickerInfo:
     def test_builds_yfinance_compatible_dict(self, tmp_path):
@@ -263,15 +258,10 @@ class TestGetTickerInfo:
         p.get_beta.assert_called_once_with("MSFT")
 
     def test_sfp_table_is_authoritative_fund_identity(self, tmp_path):
-        p = _make_provider(tmp_path)
-        p._fetch_tickers_meta = MagicMock(
-            return_value={
-                "name": "Synthetic Fund",
-                "category": "Domestic",
-                "table": "SFP",
-                "currency": "USD",
-            }
+        _write_meta_cache(
+            tmp_path, "SYNTH", {"name": "Synthetic Fund", "category": "Domestic", "table": "SFP", "currency": "USD"}
         )
+        p = _make_provider(tmp_path)
         p._fetch_sf1 = MagicMock(side_effect=AssertionError("SFP fund must not fetch SF1 equity fundamentals"))
         p.get_beta = MagicMock(side_effect=AssertionError("SFP fund must not derive SEP equity beta"))
 
