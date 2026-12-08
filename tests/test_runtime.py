@@ -107,10 +107,8 @@ def test_requests_without_the_session_rules_are_rejected(plugin, headers, status
 
 def test_body_rules(plugin):
     with running_plugin(plugin["cache"]) as client:
-        assert (
-            client.request("POST", "/v1/fund_fundamentals", {"ticker": "TEST11.SA"})[2]["code"]
-            == "unsupported_operation"
-        )
+        status, headers, payload = client.request("POST", "/v1/fund_fundamentals", {"ticker": "TEST11.SA"})
+        assert (status, headers["Connection"], payload["code"]) == (404, "close", "unsupported_operation")
         assert client.request("GET", "/v1/other")[2]["code"] == "not_found"
         connection = HTTPConnection("127.0.0.1", client.port, timeout=10)
         body = b'{"ticker": "AAPL", "max_age_hours": NaN}'
@@ -123,22 +121,6 @@ def test_body_rules(plugin):
         response = connection.getresponse()
         assert (response.status, json.loads(response.read())["code"]) == (400, "invalid_json")
         connection.close()
-
-
-def test_an_error_answer_closes_the_connection(plugin):
-    with running_plugin(plugin["cache"]) as client:
-        connection = HTTPConnection("127.0.0.1", client.port, timeout=10)
-        connection.request(
-            "POST",
-            "/v1/fund_fundamentals",
-            body=b'{"ticker": "TEST11.SA"}',
-            headers={"Authorization": f"Bearer {client.token}", "Content-Type": "application/json"},
-        )
-        response = connection.getresponse()
-        response.read()
-        connection.close()
-
-    assert (response.status, response.getheader("Connection")) == (404, "close")
 
 
 def test_the_lock_holds_until_the_first_process_reads_stdin_end_of_file(plugin: dict) -> None:

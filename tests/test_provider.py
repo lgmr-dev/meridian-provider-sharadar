@@ -76,7 +76,7 @@ class _FixedClock(datetime):
 
 @pytest.fixture
 def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fix the provider clock 10 minutes before the next date, 5 minutes past the future bound."""
+    """Fix the provider clock at 23:50 UTC. The next date is then 5 minutes past the future bound."""
     monkeypatch.setattr(provider_module, "datetime", _FixedClock)
 
 
@@ -212,7 +212,9 @@ class TestIsETF:
         _write_meta_cache(tmp_path, "SPY", {"category": "ETF"})
         p = _make_provider(tmp_path)
         assert p.is_etf("SPY") is True
-        assert p.get_ticker_info("SPY")["quoteType"] == "ETF"
+        info = p.get_ticker_info("SPY")
+        assert info["quoteType"] == "ETF"
+        assert "financialCurrency" not in info
 
     def test_etf_by_table(self, tmp_path):
         _write_meta_cache(tmp_path, "GLD", {"category": "Domestic", "table": "SFP"})
