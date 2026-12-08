@@ -310,14 +310,17 @@ def test_sf1_failure_is_unavailable_where_the_in_tree_result_is_empty(tables, pa
 def test_sf1_zero_rows_give_a_zero_row_table(tables, paths):
     tables.empty.add("SF1")
     assert reference(paths).get_financials("AAPL").empty
+    assert reference(paths).get_dividends("AAPL").empty
 
     with running_plugin(paths["plugin"]) as client:
         payload = checked(
             "statements", *client.call("statements", {"ticker": "AAPL", "kind": "income", "max_age_hours": 168})
         )
+        dividends = checked("dividends", *client.call("dividends", {"ticker": "AAPL", "max_age_hours": 168}))
 
     assert payload["table"]["rows"] == []
     assert payload["provenance"]["source_fetched_at"] is None
+    assert dividends["table"]["rows"] == []
 
 
 @pytest.mark.parametrize(("failure", "expected"), [("fail", UNAVAILABLE), ("empty", None)])
