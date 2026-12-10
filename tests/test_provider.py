@@ -1,6 +1,3 @@
-"""Tests for SharadarProvider — price rows (SEP/SFP), metadata (TICKERS),
-dividends, fiscal periods, cache integrity and beta."""
-
 import json
 import os
 import socket
@@ -26,7 +23,6 @@ from meridian_provider_sharadar.provider import (
 
 
 def _make_provider(tmp_path, api_key="test-key"):
-    """Create an offline SharadarProvider with a fake Nasdaq client."""
     provider = SharadarProvider(api_key=api_key, cache_dir=str(tmp_path))
     api = MagicMock()
     api.get_table.return_value = pd.DataFrame()
@@ -36,7 +32,6 @@ def _make_provider(tmp_path, api_key="test-key"):
 
 
 def _price_csv(provider, ticker, directory, start="1990-01-01", *, force_refresh=False):
-    """Write ``price_frame`` as the in-tree provider wrote its price CSV."""
     table = "SFP" if provider.is_etf(ticker) else "SEP"
     frame = provider.price_frame(ticker, table, start, force_refresh=force_refresh)
     path = Path(directory) / f"{ticker}.csv"
@@ -46,14 +41,12 @@ def _price_csv(provider, ticker, directory, start="1990-01-01", *, force_refresh
 
 
 def _load_live_aapl_response_shape() -> dict:
-    """Load the sanitized live-response shape without licensed financial data."""
     fixture = Path(__file__).parent / "fixtures" / "sharadar" / "aapl_live_response_shape_2026-09-02.json"
     return json.loads(fixture.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(autouse=True)
 def _forbid_live_network(monkeypatch):
-    """Provider unit tests must never depend on live transport behavior."""
     attempts = []
 
     def record_attempt(*args, **kwargs):
@@ -65,23 +58,25 @@ def _forbid_live_network(monkeypatch):
     assert attempts == [], "Sharadar provider unit test attempted a live network connection"
 
 
-CLOCK = datetime(2026, 6, 15, 23, 50, tzinfo=timezone.utc)
+TEN_MINUTES_BEFORE_MIDNIGHT_UTC = datetime(2026, 6, 15, 23, 50, tzinfo=timezone.utc)
 
 
 class _FixedClock(datetime):
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> datetime:
-        return CLOCK.astimezone(tz) if tz else CLOCK.replace(tzinfo=None)
+        return (
+            TEN_MINUTES_BEFORE_MIDNIGHT_UTC.astimezone(tz)
+            if tz
+            else TEN_MINUTES_BEFORE_MIDNIGHT_UTC.replace(tzinfo=None)
+        )
 
 
 @pytest.fixture
 def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fix the provider clock at 23:50 UTC. The next date is then 5 minutes past the future bound."""
     monkeypatch.setattr(provider_module, "datetime", _FixedClock)
 
 
 def _write_meta_cache(tmp_path, ticker, meta):
-    """Pre-populate the TICKERS metadata cache for a ticker."""
     key = f"{_bare_ticker(ticker)}_meta"
     normalized_meta = {"ticker": _bare_ticker(ticker), **meta}
     _write_cache(
@@ -93,7 +88,6 @@ def _write_meta_cache(tmp_path, ticker, meta):
 
 
 def _write_sf1_cache(tmp_path, ticker, rows):
-    """Pre-populate the SF1 cache for a ticker."""
     key = f"{_bare_ticker(ticker)}_sf1"
     normalized_rows = [
         {
@@ -113,7 +107,6 @@ def _write_sf1_cache(tmp_path, ticker, rows):
 
 
 def _write_prices_cache(tmp_path, ticker, table, rows, start="1990-01-01"):
-    """Pre-populate the prices cache for a ticker."""
     key, _ = _prices_cache_key(ticker, table, start)
     normalized_rows = [{"ticker": _bare_ticker(ticker), **row} for row in rows]
     _write_cache(
@@ -322,7 +315,7 @@ class TestDownloadPricesCSV:
         provider._init_api.assert_not_called()
 
     def test_future_live_price_response_is_not_cached(self, tmp_path, fixed_clock):
-        future_date = (CLOCK + timedelta(days=1)).date().isoformat()
+        future_date = (TEN_MINUTES_BEFORE_MIDNIGHT_UTC + timedelta(days=1)).date().isoformat()
         provider = _make_provider(tmp_path)
         provider._init_api.return_value.get_table.return_value = pd.DataFrame(
             [{"ticker": "AAPL", "date": future_date, "close": 100.0, "closeadj": 100.0}]
@@ -359,7 +352,7 @@ class TestDownloadPricesCSV:
             _make_provider(tmp_path)._fetch_prices("AAPL", "SEP", start="1990-01-01")
 
     def test_future_cached_price_response_is_rejected_without_csv(self, tmp_path, fixed_clock):
-        future_date = (CLOCK + timedelta(days=1)).date().isoformat()
+        future_date = (TEN_MINUTES_BEFORE_MIDNIGHT_UTC + timedelta(days=1)).date().isoformat()
         _write_meta_cache(tmp_path, "AAPL", {"category": "Domestic Common Stock", "table": "SEP"})
         _write_prices_cache(
             tmp_path,
@@ -499,8 +492,6 @@ class TestDownloadPricesCSV:
         def replace_after_the_cleanup_reads(path, *args, **kwargs):
             text = read_text(path, *args, **kwargs)
             if path.name == expired and not replacement.is_alive() and replacement.ident is None:
-                # The other writer replaces the window between the read and the delete.
-                # The wait starts after its fetch, so a slow fetch cannot hide the race.
                 replacement.start()
                 assert fetched.wait(timeout=10)
                 replacement.join(timeout=0.5)
@@ -631,7 +622,6 @@ class TestGetDividends:
         assert pd.isna(divs.iloc[-1])
 
     def test_annual_dps_from_sf1(self, tmp_path):
-        """Dividend per share computed from ncfdiv / shareswa."""
         _write_sf1_cache(
             tmp_path,
             "JNJ",
@@ -654,7 +644,6 @@ class TestGetDividends:
         assert len(divs) == 0
 
     def test_zero_dividend_included(self, tmp_path):
-        """Zero ncfdiv → DPS=0 still included."""
         _write_sf1_cache(
             tmp_path,
             "GROWTH",
@@ -696,7 +685,6 @@ class TestCacheKeyScheme:
 
 class TestProviderRequiresApiKey:
     def test_missing_key_raises(self, tmp_path):
-        """SharadarProvider without API key raises ValueError."""
         with (
             patch.dict(os.environ, {"SHARADAR_API_KEY": ""}, clear=False),
             pytest.raises(ValueError, match="API key required"),

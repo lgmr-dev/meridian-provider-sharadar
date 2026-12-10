@@ -1,5 +1,3 @@
-"""Process runtime of the plug-in, as `contracts/plugin-runtime/v1` defines it."""
-
 import fcntl
 import json
 import logging
@@ -30,11 +28,10 @@ _TOKEN = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
 class StartError(Exception):
-    """The plug-in cannot start with this handshake or plugin.json."""
+    pass
 
 
 def load_identity(plugin_json: Path) -> PluginIdentity:
-    """Read the identity of the plug-in from ``plugin.json`` of its version directory."""
     try:
         document = json.loads(plugin_json.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -59,12 +56,10 @@ def _finite_float(value: str) -> float:
 
 
 def loads_strict(data: bytes) -> object:
-    """Parse JSON and reject ``NaN``, ``Infinity`` and numbers out of the float range."""
     return json.loads(data.decode("utf-8"), parse_constant=_reject_constant, parse_float=_finite_float)
 
 
 def read_handshake(stdin: BinaryIO) -> dict:
-    """Read and check the one handshake line of the host."""
     line = stdin.readline(MAX_HANDSHAKE_BYTES + 1)
     if len(line) > MAX_HANDSHAKE_BYTES or not line.endswith(b"\n"):
         raise StartError("the handshake line is missing or too long")
@@ -118,7 +113,6 @@ def configure_nasdaq_client() -> None:
 
 
 def manifest(context: Context) -> dict:
-    """Return the manifest of ``GET /v1/manifest``."""
     return {
         "id": context.identity.id,
         "family": FAMILY,
@@ -130,7 +124,6 @@ def manifest(context: Context) -> dict:
 
 
 def health(context: Context) -> dict:
-    """Return the health of ``GET /v1/health``. It is ``degraded`` when the host sent no API key."""
     return {"status": "ok" if context.api_key else "degraded", "tools": []}
 
 
@@ -249,7 +242,6 @@ def make_handler(context: Context, token: str, port: dict) -> type[BaseHTTPReque
 
 
 def serve(handshake: dict, identity: PluginIdentity, ready: BinaryIO, stdin: BinaryIO) -> int:
-    """Take the lock, write the ready line and serve until stdin reaches end of file."""
     lock = os.open(handshake["lock_path"], os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -287,7 +279,6 @@ def serve(handshake: dict, identity: PluginIdentity, ready: BinaryIO, stdin: Bin
 
 
 def main(argv: list[str]) -> int:
-    """Start the plug-in. ``argv[1]`` is the path of ``plugin.json``."""
     ready = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")

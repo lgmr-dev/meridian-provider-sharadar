@@ -1,11 +1,11 @@
-"""Sharadar (Nasdaq Data Link) data provider.
+"""Sharadar SF1, SEP, SFP and TICKERS data in the formats of the Meridian in-tree provider.
 
-Fetches fundamentals (SF1), equity prices (SEP), fund prices (SFP),
-and metadata (TICKERS) from Sharadar, returning data in yfinance-compatible
-formats so existing code works with either data source.
+SF1 has no "Change In Working Capital" field, so the cash flow statement has no such row. Meridian
+calculates the change from "Current Assets" and "Current Liabilities" of two balance sheets.
+SF1 ``ncfdebt`` is the issuance of short-term and long-term debt together, so its row is
+"Net Debt Issuance" and not a long-term row.
 
-Requires: nasdaq-data-link >= 1.0.4
-API key: Set SHARADAR_API_KEY environment variable or pass to SharadarProvider.
+Nasdaq Tables does not promise a row order. Each SF1 and price fetch sorts the rows before it checks them.
 """
 
 import hashlib
@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 _CACHE_SCHEMA_VERSION = 3
 _CACHE_FUTURE_TOLERANCE = timedelta(minutes=5)
-# Every reader of a SEP/SFP price-window cache uses this TTL.
 _PRICE_CACHE_TTL_HOURS = 24
 _BETA_BENCHMARK = "SPY"
 _BETA_MIN_RETURNS = 24
@@ -69,12 +68,6 @@ BALANCE_SHEET_MAP = {
     "Intangible Assets": "intangibles",
 }
 
-# NOTE: Sharadar SF1 has no direct "Change In Working Capital" cash flow field.
-# The valuation engine requires the two complete balance-sheet periods and
-# computes delta_WC from Current Assets / Current Liabilities when the explicit
-# cash-flow row is absent. An observed zero remains an observed zero.
-# SF1 ncfdebt = combined ST+LT debt issuance. Map it to an explicit aggregate
-# key so the valuation layer never mistakes it for long-term-only issuance.
 CASHFLOW_MAP = {
     "Operating Cash Flow": "ncfo",
     "Total Cash From Operating Activities": "ncfo",
@@ -96,15 +89,15 @@ _CATEGORY_TO_QUOTE_TYPE = {
 
 
 class _SharadarMetadataConflict(ValueError):
-    """TICKERS category and price-table identity disagree."""
+    pass
 
 
 class SourceUnavailable(Exception):
-    """A Sharadar query failed where the in-tree provider returned an empty result."""
+    pass
 
 
 class SourceInvalid(ValueError):
-    """A Sharadar response failed a provider check where the in-tree provider returned an empty result."""
+    pass
 
 
 def _strict_failure(exc: Exception, *, queried: bool, query: str) -> Exception:
@@ -128,7 +121,6 @@ def _strict_failure(exc: Exception, *, queried: bool, query: str) -> Exception:
 
 
 def _metadata_is_etf(meta: dict) -> bool:
-    """Return provider-backed fund identity from TICKERS category/table metadata."""
     category = (meta.get("category") or "").lower()
     table = (meta.get("table") or "").upper()
     category_quote_type = _CATEGORY_TO_QUOTE_TYPE.get(category)
@@ -139,7 +131,6 @@ def _metadata_is_etf(meta: dict) -> bool:
 
 
 def _cache_path(cache_dir: str, key: str) -> Path:
-    """Return a contained path for one validated Sharadar cache key."""
     if not isinstance(key, str) or re.fullmatch(r"[A-Za-z0-9^][A-Za-z0-9^_.-]{0,199}", key) is None:
         raise ValueError("Invalid Sharadar cache key")
     cache_root = (Path(cache_dir) / "cache" / "sharadar").resolve()
@@ -151,17 +142,14 @@ def _cache_path(cache_dir: str, key: str) -> Path:
 
 
 def _json_value(value):
-    """Return the exact JSON representation used for hashing and storage."""
     return json.loads(json.dumps(value, default=str, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 
 def _records_from_frame(frame: pd.DataFrame) -> list[dict]:
-    """Convert one provider frame to strict JSON-compatible records.
+    """Return the rows of one frame, with ``None`` for each ``NaN`` and ``NaT``.
 
-    Nasdaq Data Link represents unavailable table cells as pandas ``NaN`` or
-    ``NaT``. Those are missing observations, so normalize them to JSON ``null``
-    at the provider boundary while leaving infinities for the strict cache
-    serializer to reject.
+    Nasdaq Data Link gives an unavailable cell as ``NaN`` or ``NaT``. An infinity stays, and the
+    cache writer rejects it.
     """
     object_frame = frame.astype(object)
     normalized = object_frame.where(pd.notna(object_frame), None)
@@ -179,7 +167,6 @@ def _payload_sha256(payload) -> str:
 
 
 def _cache_identity(*, table: str, ticker: str, **query) -> dict:
-    """Build the canonical identity of one exact Sharadar query."""
     return {
         "provider": "sharadar",
         "table": table.upper(),
@@ -189,7 +176,6 @@ def _cache_identity(*, table: str, ticker: str, **query) -> dict:
 
 
 def _read_cache(cache_dir: str, key: str, ttl_hours: int, *, identity: dict) -> dict | None:
-    """Read a fresh, query-bound, integrity-checked Sharadar cache envelope."""
     path = _cache_path(cache_dir, key)
     if not path.exists():
         return None
@@ -221,7 +207,6 @@ def _write_cache(
     identity: dict,
     source_fetched_at: str | None = None,
 ) -> dict:
-    """Atomically write and return a versioned Sharadar cache envelope."""
     path = _cache_path(cache_dir, key)
     normalized_payload = _json_value(payload)
     fetched_at = source_fetched_at or datetime.now(timezone.utc).isoformat()
@@ -244,12 +229,14 @@ def _write_cache(
 
 
 def _bare_ticker(ticker: str) -> str:
-    """Return the exact validated Sharadar symbol for a Stock Selection ticker."""
     return sharadar_provider_ticker(ticker)
 
 
 def _prices_cache_key(ticker: str, table: str, start: str) -> tuple[str, str]:
-    """Return a query-complete price-cache key and normalized start date."""
+    """Return the cache key and the normalized start date of one price query.
+
+    The start date is part of the key. A cache of a shorter history would cut each return series.
+    """
     try:
         normalized_start = pd.Timestamp(start).date().isoformat()
     except (TypeError, ValueError) as exc:
@@ -258,16 +245,16 @@ def _prices_cache_key(ticker: str, table: str, start: str) -> tuple[str, str]:
     return f"{_bare_ticker(ticker)}_prices_{table.lower()}_{compact_start}", normalized_start
 
 
-# The windows of one ticker and price table are one family. A window
-# replacement and the cleanup of that family run one at a time in this
-# process, so the cleanup cannot delete a window that another writer has
-# just replaced. The lock is never held during a network request.
 _PRICE_WINDOW_FAMILY_LOCKS: dict[str, threading.Lock] = {}
 _PRICE_WINDOW_FAMILY_LOCKS_GUARD = threading.Lock()
 
 
 def _price_window_family_lock(cache_dir: str, key: str) -> threading.Lock:
-    """Return the process-wide lock of the price-window family of ``key``."""
+    """Return the process-wide lock of the price windows of one ticker and table.
+
+    A window write and the cleanup of its family hold this lock, so the cleanup cannot delete a
+    window that another writer just replaced. Do not hold it during a network request.
+    """
     family = str(_cache_path(cache_dir, key).parent / key.rsplit("_", 1)[0].upper())
     with _PRICE_WINDOW_FAMILY_LOCKS_GUARD:
         return _PRICE_WINDOW_FAMILY_LOCKS.setdefault(family, threading.Lock())
@@ -440,11 +427,6 @@ def _validate_price_rows(rows: list[dict], ticker: str, start: str, table: str) 
 
 
 def _build_df(rows: list[dict], mapping: dict[str, str]) -> pd.DataFrame:
-    """Build a yfinance-compatible DataFrame from Sharadar SF1 rows.
-
-    Input rows are sorted newest-first (from API or cache).
-    Output: index = yfinance line item names, columns = date objects (newest first).
-    """
     if not rows:
         return pd.DataFrame()
 
@@ -469,12 +451,6 @@ def _build_df(rows: list[dict], mapping: dict[str, str]) -> pd.DataFrame:
 
 
 class SharadarProvider:
-    """Fetch data from Sharadar in yfinance-compatible formats.
-
-    Supports SF1 (fundamentals), SEP (equity prices), SFP (fund/ETF prices),
-    and TICKERS (metadata).
-    """
-
     def __init__(
         self,
         api_key: str | None = None,
@@ -495,7 +471,6 @@ class SharadarProvider:
             )
 
     def _record_observation(self, owner_ticker: str, envelope: dict) -> None:
-        """Retain exact upstream acquisition evidence for result provenance."""
         identity = envelope["identity"]
         key = json.dumps(identity, sort_keys=True, separators=(",", ":"))
         observation = {
@@ -507,7 +482,6 @@ class SharadarProvider:
         self._publish_observation(owner_ticker, key, observation)
 
     def _publish_observation(self, owner_ticker: str, key: str, observation: dict) -> None:
-        """Publish one raw observation, staging it inside an active transaction."""
         transactions = getattr(self._capture_state, "transactions", [])
         if transactions:
             transactions[-1][(owner_ticker.upper(), key)] = observation.copy()
@@ -518,7 +492,6 @@ class SharadarProvider:
 
     @contextmanager
     def _atomic_provenance(self):
-        """Commit a related raw-observation set only when the operation succeeds."""
         transaction: dict[tuple[str, str], dict] = {}
         transactions = getattr(self._capture_state, "transactions", None)
         if transactions is None:
@@ -537,7 +510,6 @@ class SharadarProvider:
 
     @contextmanager
     def capture_provenance(self):
-        """Capture exact raw queries consumed by one derived observation."""
         capture: dict[str, dict] = {}
         stack = getattr(self._capture_state, "stack", None)
         if stack is None:
@@ -550,12 +522,11 @@ class SharadarProvider:
             stack.pop()
 
     def provenance_for(self, ticker: str) -> list[dict]:
-        """Return raw query provenance used while serving one requested ticker."""
         observations = self._source_observations.get(ticker.upper(), {})
         return [observations[key].copy() for key in sorted(observations)]
 
     def _init_api(self):
-        """Lazy-init Nasdaq Data Link with a finite transport timeout and no redirects.
+        """Return the Nasdaq Data Link client with a finite timeout and no redirects.
 
         The client sends the key in the ``x-api-token`` header, and Requests keeps
         that header on a redirect to another host.
@@ -582,12 +553,6 @@ class SharadarProvider:
         return nasdaqdatalink
 
     def _fetch_sf1(self, ticker: str, *, strict: bool = False) -> list[dict]:
-        """Fetch SF1 annual data for a ticker, using cache.
-
-        With ``strict``, a response that fails a check raises a ``ValueError``
-        and a failed query raises ``SourceUnavailable``, instead of returning
-        the empty result.
-        """
         cache_key = f"{_bare_ticker(ticker)}_sf1"
         identity = _cache_identity(table="SF1", ticker=ticker, dimension="MRY")
         cached = _read_cache(
@@ -624,8 +589,6 @@ class SharadarProvider:
 
             if "reportperiod" not in df.columns:
                 raise ValueError("Sharadar SF1: response omitted fiscal report periods")
-            # Nasdaq Tables responses are not ordered by contract. Downstream
-            # statement columns require the newest fiscal period first.
             df = df.sort_values("reportperiod", ascending=False, kind="stable").reset_index(drop=True)
             rows = _records_from_frame(df)
             _validate_sf1_rows(rows, ticker)
@@ -645,26 +608,17 @@ class SharadarProvider:
             return []
 
     def get_financials(self, ticker: str) -> pd.DataFrame:
-        """Return income statement in yfinance format."""
         return _build_df(self._fetch_sf1(ticker), INCOME_STMT_MAP)
 
     def get_balance_sheet(self, ticker: str) -> pd.DataFrame:
-        """Return balance sheet in yfinance format."""
         return _build_df(self._fetch_sf1(ticker), BALANCE_SHEET_MAP)
 
     def get_cashflow(self, ticker: str) -> pd.DataFrame:
-        """Return cash flow statement in yfinance format."""
         return _build_df(self._fetch_sf1(ticker), CASHFLOW_MAP)
 
     def _fetch_tickers_meta(
         self, ticker: str, *, require_price_currency: bool = False, strict: bool = False
     ) -> dict | None:
-        """Fetch TICKERS metadata, refreshing legacy rows when quote proof is required.
-
-        With ``strict``, a response that fails a check raises a ``ValueError``
-        and a failed query raises ``SourceUnavailable``, instead of returning
-        ``None``.
-        """
         cache_key = f"{_bare_ticker(ticker)}_meta"
         identity = _cache_identity(table="TICKERS", ticker=ticker)
         cached_validation_error = None
@@ -726,21 +680,18 @@ class SharadarProvider:
             return None
 
     def is_etf(self, ticker: str) -> bool:
-        """Check if ticker is an ETF/fund (routes to SFP vs SEP)."""
         meta = self._fetch_tickers_meta(ticker)
         if not meta:
             return False
         return _metadata_is_etf(meta)
 
     def get_price_currency(self, ticker: str) -> str:
-        """Return validated price-product currency; never infer USD or use SF1."""
         meta = self._fetch_tickers_meta(ticker, require_price_currency=True)
         if meta is None:
             raise ValueError(f"Sharadar price currency is unavailable for {ticker}")
         return _price_currency_from_metadata(meta)
 
     def get_ticker_info(self, ticker: str, *, include_beta: bool = False) -> dict:
-        """Build yfinance-compatible metadata, deriving beta only when requested."""
         meta = self._fetch_tickers_meta(ticker) or {}
         is_fund = _metadata_is_etf(meta)
         rows = [] if is_fund else self._fetch_sf1(ticker)
@@ -769,8 +720,6 @@ class SharadarProvider:
         if price is not None and shares is not None:
             info["marketCap"] = float(price) * float(shares)
 
-        # Valuation requires a provider-pure beta. Derive it only for equities
-        # from official Sharadar total-return closes versus SPY.
         if include_beta and quote_type != "ETF" and meta:
             try:
                 info["beta"] = self.get_beta(ticker)
@@ -784,7 +733,6 @@ class SharadarProvider:
         return {k: v for k, v in info.items() if v is not None}
 
     def validate_ticker(self, ticker: str, *, strict: bool = False) -> dict:
-        """Validate ticker via TICKERS table."""
         meta = self._fetch_tickers_meta(ticker, strict=strict)
         if not meta:
             return {"valid": False, "name": None}
@@ -802,30 +750,16 @@ class SharadarProvider:
         force_refresh: bool = False,
         strict: bool = False,
     ) -> pd.DataFrame:
-        """Fetch daily prices from SEP or SFP table.
-
-        Returns DataFrame with columns: date, open, high, low, close, volume,
-        and closeadj if available. ``force_refresh`` bypasses the
-        provider price cache when the engine has already rejected its published
-        CSV generation and needs an authoritative replacement. With ``strict``,
-        a failed query raises ``SourceUnavailable`` instead of returning an
-        empty frame.
-        """
         table = table.upper()
         if table not in {"SEP", "SFP"}:
             raise ValueError(f"Unsupported Sharadar price table: {table!r}")
 
-        # History start defines the query result and therefore belongs in the
-        # cache identity. Reusing a recent-history cache for an older request
-        # silently truncates every downstream return series.
         cache_key, normalized_start = _prices_cache_key(ticker, table, start)
         identity = _cache_identity(
             table=table,
             ticker=ticker,
             start=normalized_start,
         )
-        # Many tickers read the same SPY beta window. One download serves all
-        # concurrent readers of one query.
         with self._price_query_lock(cache_key):
             cached = (
                 None
@@ -863,8 +797,6 @@ class SharadarProvider:
                     return pd.DataFrame()
 
                 df["date"] = pd.to_datetime(df["date"], errors="raise")
-                # Nasdaq Tables responses are not ordered by contract. Every price
-                # consumer expects a strictly increasing market-date sequence.
                 df = df.sort_values("date", ascending=True, kind="stable").reset_index(drop=True)
 
                 rows = _records_from_frame(df)
@@ -895,7 +827,6 @@ class SharadarProvider:
             try:
                 _prune_expired_price_windows(self.cache_dir, cache_key)
             except OSError as exc:
-                # The window is already written. A failed cleanup must not fail the read.
                 logger.warning(
                     "Sharadar price-window cleanup failed for %s (exception_type=%s)",
                     ticker,
@@ -904,13 +835,15 @@ class SharadarProvider:
             return df
 
     def _price_query_lock(self, cache_key: str) -> threading.Lock:
-        """Return the lock that serializes reads and writes of one price query."""
+        """Return the lock of one price query, so that concurrent readers download once.
+
+        Each beta read uses the same SPY query.
+        """
         with self._price_query_locks_guard:
             return self._price_query_locks.setdefault(cache_key, threading.Lock())
 
     @staticmethod
     def _monthly_adjusted_close(prices: pd.DataFrame, *, label: str) -> pd.Series:
-        """Return unique, positive month-end official adjusted closes."""
         required = {"date", "closeadj"}
         if prices is None or prices.empty or not required.issubset(prices.columns):
             raise ValueError(f"Sharadar beta: {label} adjusted-close history is unavailable")
@@ -929,12 +862,6 @@ class SharadarProvider:
         return monthly.loc[monthly.index < current_month].tail(_BETA_LOOKBACK_YEARS * 12 + 1)
 
     def get_beta(self, ticker: str) -> float:
-        """Derive five-year monthly equity beta from Sharadar total returns.
-
-        Beta is sample covariance(target returns, SPY returns) divided by the
-        sample variance of SPY returns. The aligned observation months must be
-        unique and consecutive, with at least 24 monthly return pairs.
-        """
         with self._atomic_provenance():
             start = (pd.Timestamp.now(tz="UTC") - pd.DateOffset(years=_BETA_LOOKBACK_YEARS, months=2)).date()
             target = self._fetch_prices(ticker, "SEP", start=start.isoformat())
@@ -963,13 +890,6 @@ class SharadarProvider:
             return float(beta)
 
     def _compute_dividend_adjusted_close(self, prices_df: pd.DataFrame, ticker: str) -> pd.Series:
-        """Reject non-identifiable adjusted-close reconstruction.
-
-        SF1 exposes annual aggregate cash dividends and filing/fiscal dates,
-        not the per-share ex-dividend events needed to reconstruct a daily
-        total-return series. Treating those dates as ex-dates fabricates market
-        history, so Strategy requires Sharadar's official ``closeadj`` field.
-        """
         raise ValueError(
             f"Sharadar adjusted close is unavailable for {ticker}; "
             "annual SF1 dividends cannot reconstruct exact ex-dividend history"
@@ -984,13 +904,6 @@ class SharadarProvider:
         force_refresh: bool = False,
         strict: bool = False,
     ) -> pd.DataFrame:
-        """Return daily prices of SEP (equities) or SFP (ETFs/funds) in the column order of the in-tree price CSV.
-
-        The caller selects ``table`` from the TICKERS row, as
-        ``download_prices_csv`` did in Meridian. The index is ``Date`` and the
-        columns are Open, High, Low, Volume, Close and Adj Close. A query with no
-        rows gives a frame with these columns and no rows.
-        """
         df = self._fetch_prices(ticker, table, start, force_refresh=force_refresh, strict=strict)
 
         if df.empty:
@@ -1030,13 +943,10 @@ class SharadarProvider:
         return out
 
     def get_dividends(self, ticker: str, *, strict: bool = False) -> pd.Series:
-        """Get complete annual dividend-per-share observations from SF1.
+        """Return the dividend per share of each SF1 fiscal year, by ``reportperiod``.
 
-        Computes DPS = abs(ncfdiv) / shareswa for each complete annual period
-        and preserves an explicit NaN for a period with missing/invalid inputs.
-        The index is the SF1 fiscal ``reportperiod``. These values are annual
-        aggregates, not ex-dividend events; callers must use the
-        ``annual_fiscal`` observation kind exposed by ``TickerData``.
+        Each value is an annual total, not an ex-dividend event. Meridian gives it the
+        ``annual_fiscal`` observation kind.
         """
         rows = self._fetch_sf1(ticker, strict=strict)
         if not rows:

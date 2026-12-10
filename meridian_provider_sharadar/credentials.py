@@ -1,5 +1,3 @@
-"""Check of a candidate Sharadar API key, as Meridian `server/platform/sharadar_key.py` did at `aa5d0cb`."""
-
 import logging
 from dataclasses import dataclass
 
@@ -12,7 +10,7 @@ TIMEOUT_SECONDS = 15
 
 
 class CredentialCheckUnavailable(Exception):
-    """The key check got no usable answer from Nasdaq Data Link."""
+    pass
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,3 @@
-"""Parity of ``validateCredentials`` with the key check of Meridian ``save_sharadar_key`` at aa5d0cb."""
-
 import asyncio
 import importlib
 import json

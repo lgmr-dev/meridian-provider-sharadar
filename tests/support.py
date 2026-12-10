@@ -90,7 +90,6 @@ class Client:
 
 @contextmanager
 def running_plugin(cache_dir: Path, api_key: str | None = SYNTHETIC_KEY):
-    """Run the plug-in HTTP server in this process, so that tests can replace the Nasdaq transport."""
     token = secrets.token_hex(32)
     context = Context(identity=identity(), api_key=api_key, cache_dir=str(cache_dir))
     port: dict = {}
@@ -121,7 +120,6 @@ def start_process(plugin_json: Path, line: dict, extra_env: dict | None = None) 
 
 
 def contract_validator(schema_ref: str) -> Draft202012Validator:
-    """Return a validator for one schema of the pinned contracts, for example ``market-data/v1/openapi.json#/...``."""
     registry = Registry().with_resources(
         (CONTRACT_BASE + name, DRAFT202012.create_resource(json.loads((CONTRACTS / name).read_text(encoding="utf-8"))))
         for name in (MARKET, RUNTIME)
@@ -175,8 +173,6 @@ def _make_sf1_rows() -> list[dict]:
 
 
 class FakeTables:
-    """Offline Nasdaq Data Link tables with synthetic data. ``fail`` names tables that raise."""
-
     def __init__(self, fail: set[str] | None = None, empty: set[str] | None = None, tickers: dict | None = None):
         self.fail = fail or set()
         self.empty = empty or set()

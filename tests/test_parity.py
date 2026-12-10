@@ -1,8 +1,7 @@
-"""Parity of the plug-in over HTTP with the Meridian in-tree provider at aa5d0cb, on synthetic tables.
+"""Parity of the plug-in over HTTP with ``tests/reference/server/sharadar_provider.py``.
 
-The reference is ``tests/reference/server/sharadar_provider.py``. Each test feeds both the same
-offline Nasdaq Data Link tables. The decoders here do what the Meridian host adapter must do:
-parse each decimal string to a float, map ``null`` to a missing value and restore each observation.
+The decoders do what the Meridian host adapter must do: parse each decimal string to a float, map
+``null`` to a missing value and restore each observation.
 """
 
 import json

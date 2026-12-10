@@ -4,11 +4,13 @@
 
 ```sh
 make install
-make hooks  # once in each clone, before the first commit
+make hooks
 make check
 .venv/bin/python -m pytest tests/test_parity.py::test_sf1_zero_rows_give_a_zero_row_table
 VERSION=0.0.0-dev make archive
 ```
+
+Run `make hooks` once in each clone, before the first commit.
 
 ## Public repository
 
