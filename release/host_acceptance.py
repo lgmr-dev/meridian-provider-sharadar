@@ -1,9 +1,4 @@
-"""Install a release archive with the Meridian CLI and start it with the Meridian host of ``tests/reference``.
-
-Run from the repository root: ``python -m release.host_acceptance <archive>``. The proof removes
-``SHARADAR_API_KEY`` from its environment, and no request reaches a data operation with a key, so
-the plug-in makes no Sharadar call.
-"""
+"""Install a release archive with the Meridian CLI and start it with the Meridian host of ``tests/reference``."""
 
 import argparse
 import hashlib

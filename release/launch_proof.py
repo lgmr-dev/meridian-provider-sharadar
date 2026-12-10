@@ -1,9 +1,4 @@
-"""Start a release archive as the Meridian host does, and prove the runtime rules and the data operations.
-
-Run from the repository root: ``python -m release.launch_proof <archive>``. The proof makes no
-live Sharadar call: the data operations read a synthetic raw cache, and each other request goes to
-a proxy on a loopback port of the proof that closes each connection at once.
-"""
+"""Start a release archive as the Meridian host does, and prove the runtime rules and the data operations."""
 
 import argparse
 import json

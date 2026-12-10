@@ -1,5 +1,3 @@
-"""Price-currency rules of the provider, with only the Nasdaq transport replaced."""
-
 from __future__ import annotations
 
 import socket

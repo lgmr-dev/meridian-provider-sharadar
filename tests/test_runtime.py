@@ -1,5 +1,3 @@
-"""Conformance of the plug-in with `contracts/plugin-runtime/v1`."""
-
 import io
 import json
 import socket

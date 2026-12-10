@@ -1,5 +1,3 @@
-"""Ticker and security-name validators of Meridian `server/stock_selection_contract.py` at `aa5d0cb`."""
-
 import re
 
 MAX_SECURITY_NAME_CHARACTERS = 200

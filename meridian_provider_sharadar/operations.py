@@ -1,5 +1,3 @@
-"""The `market-data/v1` operations of the Sharadar plug-in."""
-
 import logging
 import re
 import threading
@@ -59,8 +57,6 @@ _TITLES = {
 
 
 class Problem(Exception):
-    """An RFC 9457 problem with a stable code and a fixed title."""
-
     def __init__(self, status: int, code: str, problem_type: str = "about:blank") -> None:
         super().__init__(code)
         self.status = status
@@ -94,8 +90,6 @@ class PluginIdentity:
 
 @dataclass
 class Context:
-    """The state of one plug-in process: its identity, its key and its cache grant."""
-
     identity: PluginIdentity
     api_key: str | None
     cache_dir: str

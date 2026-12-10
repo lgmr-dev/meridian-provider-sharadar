@@ -1,7 +1,4 @@
-"""Build the release archive ``<id>-<version>-<target>.tar.gz`` of `contracts/README.md`.
-
-Run from the repository root: ``python -m release.build_archive --version 1.0.0-rc.1 --out dist``.
-"""
+"""Build the release archive ``<id>-<version>-<target>.tar.gz`` of `contracts/README.md`."""
 
 import argparse
 import hashlib
@@ -210,7 +207,6 @@ def normalized(member: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def sums(root: Path) -> bytes:
-    """Return ``SHA256SUMS``: each file and link except itself, in byte order of the path."""
     lines = []
     for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix().encode("utf-8")):
         relative = path.relative_to(root).as_posix()
