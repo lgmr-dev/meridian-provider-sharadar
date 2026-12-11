@@ -42,10 +42,10 @@ Run `make hooks` once in each new clone, before the first commit. The
 - `tests/test_source_pins.py` passes when a file in `contracts/` or
   `tests/reference/` and its `SOURCE.json` entry change together. Change these
   files only with a copy from Meridian, as `README.md` says.
-- `requirements.txt` pins each runtime package to its version in the Meridian
-  `requirements.lock`, so that the numbers stay equal. Use the lock at the
-  commit that `tests/reference/SOURCE.json` lists for
-  `server/sharadar_provider.py`.
+- `tests/test_source_pins.py` also passes when the runtime pins and
+  `MERIDIAN_LOCKS` change together. Take them only from the Meridian
+  `requirements.lock` at `PROVIDER_COMMIT`. The parity tests do not see a
+  package version change.
 
 ## API key
 
