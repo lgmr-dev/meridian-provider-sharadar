@@ -35,6 +35,11 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Runtime pins must equal the Meridian requirements.lock of the provider commit. Require owner approval from the Dependency Dashboard before an update of requirements.txt creates a PR.",
+      "matchFileNames": ["requirements.txt"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "Group non-major GitHub Actions maintenance updates.",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],

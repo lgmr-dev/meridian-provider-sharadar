@@ -34,6 +34,9 @@ Copy the files from the new Meridian commit. Then update these records:
 
 - the source commit and the file blob IDs in each affected `SOURCE.json`
 - the commit constant in `tests/test_source_pins.py`
+- for a new `PROVIDER_COMMIT`, the pins in `requirements.txt` and its
+  `MERIDIAN_LOCKS` entry in `tests/test_source_pins.py`, from the Meridian
+  `requirements.lock` of that commit. Then run `make lock`.
 - each other file that names the old commit, as `git grep` for its first
   seven characters shows
 
