@@ -102,7 +102,19 @@ In the commands below, `<target>` is one of these:
    shasum -a 256 meridian-provider-sharadar-<version>-<target>.tar.gz
    ```
 
-4. Check the provenance. The releases have no GitHub artifact attestations.
+4. Check the provenance. A release from the current `release.yml` has a
+   GitHub artifact attestation. Verify it:
+
+   ```sh
+   gh attestation verify meridian-provider-sharadar-<version>-<target>.tar.gz \
+     -R lgmr-dev/meridian-provider-sharadar \
+     --signer-workflow lgmr-dev/meridian-provider-sharadar/.github/workflows/release.yml \
+     --source-ref refs/tags/v<version> --deny-self-hosted-runners
+   ```
+
+   When the command passes, skip the other checks of this step. Releases up
+   to v1.0.0 have no attestation, so the command fails for them. For such a
+   release, do the checks below.
 
    ```sh
    gh api repos/lgmr-dev/meridian-provider-sharadar/commits/v<version> --jq .sha
