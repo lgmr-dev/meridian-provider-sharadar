@@ -102,7 +102,7 @@ In the commands below, `<target>` is one of these:
    shasum -a 256 meridian-provider-sharadar-<version>-<target>.tar.gz
    ```
 
-4. Check the provenance. The releases have no GitHub artifact attestations.
+4. Check the provenance. Read the tag commit and compare it with `main`:
 
    ```sh
    gh api repos/lgmr-dev/meridian-provider-sharadar/commits/v<version> --jq .sha
@@ -114,6 +114,21 @@ In the commands below, `<target>` is one of these:
    - The uploader of each asset in step 3 is `github-actions[bot]`.
    - The compare status is `identical` or `behind`, so the tag commit is on
      `main`.
+
+   A release from the current `release.yml` has a GitHub artifact
+   attestation. Verify it with the tag commit from the first command:
+
+   ```sh
+   gh attestation verify meridian-provider-sharadar-<version>-<target>.tar.gz \
+     -R lgmr-dev/meridian-provider-sharadar \
+     --signer-workflow lgmr-dev/meridian-provider-sharadar/.github/workflows/release.yml \
+     --source-ref refs/tags/v<version> --source-digest <tag commit> \
+     --deny-self-hosted-runners
+   ```
+
+   When the command passes, the build provenance is verified. Skip the run
+   and log checks below. Releases up to v1.0.0 have no attestation, so the
+   command fails for them. For such a release, do the run and log checks.
 
    Then look for the `release` run of the tag:
 
