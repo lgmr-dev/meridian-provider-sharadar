@@ -32,6 +32,8 @@ request approve it. When a second person gets write access, require 1
 approval. This README does not prove the live settings.
 `gh api repos/lgmr-dev/meridian-provider-sharadar/rules/branches/main` reads
 them.
+`gh api repos/lgmr-dev/meridian-provider-sharadar/rulesets/<ruleset_id> --jq .bypass_actors` reads
+the bypass list, with the `ruleset_id` that the first command returns.
 
 ## Copied Meridian files
 
