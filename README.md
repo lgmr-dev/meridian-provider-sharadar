@@ -25,6 +25,14 @@ make check
 make dependencies
 ```
 
+`main` takes a change only through a pull request, with the required checks,
+a linear history and no bypass. It requires 0 approvals, because this
+repository has one maintainer and GitHub does not let the author of a pull
+request approve it. When a second person gets write access, require 1
+approval. This README does not prove the live settings.
+`gh api repos/lgmr-dev/meridian-provider-sharadar/rules/branches/main` reads
+them.
+
 ## Copied Meridian files
 
 `contracts/` and `tests/reference/` hold byte copies of Meridian files. Each
