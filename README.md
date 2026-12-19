@@ -34,6 +34,8 @@ approval. This README does not prove the live settings.
 them.
 `gh api repos/lgmr-dev/meridian-provider-sharadar/rulesets/<ruleset_id> --jq .bypass_actors` reads
 the bypass list, with the `ruleset_id` that the first command returns.
+GitHub returns the list only to an account that can edit the ruleset, and `[]`
+shows no bypass.
 
 ## Copied Meridian files
 

@@ -23,6 +23,11 @@ def test_each_pip_compile_pattern_matches_a_lock_file():
         assert files, f"{pattern} matches no lock file"
 
 
+def test_the_pip_compile_patterns_cover_both_lock_files():
+    matched = {name for files in lock_files().values() for name in files}
+    assert matched == {"requirements.lock", "requirements-dev.lock"}
+
+
 def test_each_lock_header_has_only_options_that_renovate_reads():
     for files in lock_files().values():
         for name in files:
