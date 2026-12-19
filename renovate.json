@@ -1,5 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "The only dependency update bot. It updates the GitHub Actions and the requirements files, and compiles their lock files again. A runtime pin change in requirements.txt waits for approval on the Dependency Dashboard. A fix for a Dependabot or OSV alert skips that approval when a fixed version exists. The required checks still apply, and tests/test_source_pins.py fails a runtime pin change until MERIDIAN_LOCKS changes with it. Dependabot security updates stay off.",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "configMigration": true,
   "dependencyDashboard": {
@@ -18,9 +19,9 @@
     "dependencyDashboardApproval": false
   },
   "osvVulnerabilityAlerts": true,
-  "enabledManagers": ["pip_requirements", "pip-compile", "github-actions"],
+  "enabledManagers": ["pip-compile", "github-actions"],
   "pip-compile": {
-    "managerFilePatterns": ["//(^|/)requirements(-dev)?\\.lock$//"]
+    "managerFilePatterns": ["/(^|/)requirements(-dev)?\\.lock$/"]
   },
   "lockFileMaintenance": {
     "enabled": true,
