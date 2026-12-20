@@ -25,6 +25,18 @@ make check
 make dependencies
 ```
 
+`main` takes a change only through a pull request, with the required checks,
+a linear history and no bypass. It requires 0 approvals, because this
+repository has one maintainer and GitHub does not let the author of a pull
+request approve it. When a second person gets write access, require 1
+approval. This README does not prove the live settings.
+`gh api repos/lgmr-dev/meridian-provider-sharadar/rules/branches/main` reads
+them.
+`gh api repos/lgmr-dev/meridian-provider-sharadar/rulesets/<ruleset_id> --jq .bypass_actors` reads
+the bypass list, with the `ruleset_id` that the first command returns.
+GitHub returns the list only to an account that can edit the ruleset, and `[]`
+shows no bypass.
+
 ## Copied Meridian files
 
 `contracts/` and `tests/reference/` hold byte copies of Meridian files. Each

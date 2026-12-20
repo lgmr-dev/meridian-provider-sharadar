@@ -2,7 +2,7 @@
 
 PYTHON ?= python3.12
 VENV := .venv/bin
-LOCK_FLAGS := --universal --python-version 3.12 --generate-hashes --no-python-downloads
+LOCK_FLAGS := --universal --python-version=3.12 --generate-hashes
 
 install:
 	$(PYTHON) -m venv .venv
@@ -42,6 +42,7 @@ archive:
 	$(VENV)/python -m release.launch_proof dist/*.tar.gz
 	$(VENV)/python -m release.host_acceptance dist/*.tar.gz
 
+lock: export UV_PYTHON_DOWNLOADS := never
 lock:
-	uv pip compile requirements.txt $(LOCK_FLAGS) -o requirements.lock
-	uv pip compile requirements-dev.txt $(LOCK_FLAGS) -o requirements-dev.lock
+	uv pip compile requirements.txt $(LOCK_FLAGS) --output-file=requirements.lock
+	uv pip compile requirements-dev.txt $(LOCK_FLAGS) --output-file=requirements-dev.lock
